@@ -1,9 +1,14 @@
 'use strict';
 (() => {
   const $ = id => document.getElementById(id);
-  let token = '';
+  let paired = false;
+  let socket = null;
+  let retry = null;
+  let pending = null;
+  let delay = 1000;
   let activePage = 'ambient';
   let busy = false;
+  let desktopBusy = false;
   const metricsPages = new Set(['ambient', 'vitals']);
   const show = (id, value) => { $(id).textContent = value; };
   const fraction = n => Math.max(0, Math.min(100, n || 0));
@@ -54,32 +59,115 @@
     show('v-network', `${rate(d.net_down_bps)} / ${rate(d.net_up_bps)}`);
     show('v-disk', rate(d.disk_bps));
   }
-  async function poll() {
-    if (!token || busy || document.hidden || !metricsPages.has(activePage)) return;
-    busy = true;
+  const active = () => !document.hidden;
+  const wantSocket = () => paired && active() && metricsPages.has(activePage);
+  async function api(path, options = {}) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 4500);
     try {
-      const ctrl = new AbortController();
-      const t = setTimeout(() => ctrl.abort(), 1700);
-      let result;
-      try {
-        result = await fetch('/api/metrics', {
-          headers: { 'X-POP-Token': token }, cache: 'no-store', signal: ctrl.signal
-        });
-      } finally { clearTimeout(t); }
-      if (result.status === 401) {
-        sessionStorage.removeItem('pop-token');
-        token = '';
-        $('auth').hidden = false;
-        show('auth-error', 'The session token expired. Open the new POP URL.');
-        setStatus('Pair again', 'down');
-        return;
-      }
-      if (!result.ok) throw new Error(`HTTP ${result.status}`);
-      render(await result.json());
-      setStatus('LAN connected', 'up');
-    } catch (e) {
-      setStatus('Reconnecting', 'down');
-    } finally { busy = false; }
+      return await fetch(path, { cache: 'no-store', credentials: 'same-origin', ...options, signal: ctrl.signal });
+    } finally { clearTimeout(timer); }
+  }
+  function stopSocket() {
+    clearTimeout(retry); retry = null;
+    clearTimeout(pending); pending = null;
+    if (socket) { const old = socket; socket = null; old.close(); }
+  }
+  function unpaired(message = 'Open a fresh pairing link from the PC.') {
+    paired = false; stopSocket();
+    $('auth').hidden = false;
+    show('auth-error', message);
+    setStatus('Pair again', 'down');
+  }
+  async function checkSession() {
+    try {
+      const r = await api('/api/session');
+      if (r.status === 401) { unpaired(); return false; }
+      if (!r.ok) throw new Error('session unavailable');
+      paired = true; $('auth').hidden = true; return true;
+    } catch {
+      setStatus('Reconnecting', 'down'); return false;
+    }
+  }
+  function schedule() {
+    if (!active() || !metricsPages.has(activePage) || retry) return;
+    retry = setTimeout(async () => {
+      retry = null;
+      if (!active() || !metricsPages.has(activePage)) return;
+      if (await checkSession()) startSocket();
+      else if ($('auth').hidden) schedule();
+    }, delay);
+    delay = Math.min(delay * 2, 15000);
+  }
+  function poll() {
+    if (!wantSocket() || !socket || socket.readyState !== WebSocket.OPEN || pending) return;
+    try {
+      socket.send('metrics');
+      const current = socket;
+      pending = setTimeout(() => { pending = null; if (socket === current) current.close(); }, 4500);
+    } catch { if (socket) socket.close(); }
+  }
+  function startSocket() {
+    if (!wantSocket() || socket) return;
+    const ws = new WebSocket('wss://' + location.host + '/api/ws');
+    socket = ws;
+    ws.onopen = () => { if (socket === ws) { setStatus('Secure LAN', 'up'); poll(); } };
+    ws.onmessage = e => {
+      if (socket !== ws) return;
+      clearTimeout(pending); pending = null;
+      try { render(JSON.parse(e.data)); delay = 1000; setStatus('Secure LAN', 'up'); }
+      catch { ws.close(); }
+    };
+    ws.onclose = () => {
+      if (socket !== ws) return;
+      socket = null; clearTimeout(pending); pending = null;
+      setStatus('Reconnecting', 'down'); schedule();
+    };
+    ws.onerror = () => { if (socket === ws) ws.close(); };
+  }
+  const workspaceGrid = document.querySelector('.workspace-grid');
+  const workspaceHint = workspaceGrid.parentElement.querySelector('.hint');
+  const workspaceButtons = [...workspaceGrid.querySelectorAll('button')];
+  function desktopUnavailable(message) {
+    workspaceButtons.forEach(b => { b.disabled = true; b.removeAttribute('aria-current'); b.style.borderColor = ''; });
+    workspaceHint.textContent = message;
+  }
+  async function desktop() {
+    if (!paired || !active() || activePage !== 'desktop' || desktopBusy) return;
+    desktopBusy = true;
+    try {
+      const r = await api('/api/desktop');
+      if (r.status === 401) return unpaired();
+      if (!r.ok) { if (r.status !== 429) desktopUnavailable('Hyprland session unavailable.'); return; }
+      const d = await r.json();
+      workspaceButtons.forEach((b,i) => {
+        const current = d.active === i+1;
+        const occupied = d.workspaces.find(w => w.id === i+1);
+        b.disabled = !d.can_switch;
+        b.setAttribute('aria-current', current ? 'true' : 'false');
+        b.style.borderColor = current ? '#c4b2ff' : '';
+        b.title = occupied ? occupied.windows + ' open windows' : 'No windows';
+      });
+      workspaceHint.textContent = 'Workspace ' + (d.active ?? '—') + ' · ' + d.client_count +
+        ' open applications/windows · ' + (d.can_switch ? 'Switching enabled' : 'Read-only');
+      setStatus('Secure LAN','up');
+    } catch { desktopUnavailable('Connection unavailable.'); setStatus('Reconnecting','down'); }
+    finally { desktopBusy = false; }
+  }
+  workspaceButtons.forEach((b,i) => b.addEventListener('click', async () => {
+    if (b.disabled || !paired || !active()) return;
+    try {
+      const r = await api('/api/workspace',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:i+1})});
+      if (r.status === 401) return unpaired();
+      if (!r.ok) { workspaceHint.textContent = 'Workspace switch unavailable.'; return; }
+      desktop();
+    } catch { desktopUnavailable('Connection unavailable.'); }
+  }));
+  async function refresh() {
+    if (!active()) { stopSocket(); return; }
+    if (!paired && $('auth').hidden) { if (await checkSession()) return refresh(); if ($('auth').hidden) schedule(); return; }
+    if (wantSocket()) startSocket();
+    else { stopSocket(); if (paired && activePage === 'desktop') desktop(); }
   }
   function nav(page) {
     if (!$(`page-${page}`)) return;
@@ -93,18 +181,21 @@
       b.classList.toggle('selected', selected);
       b.setAttribute('aria-pressed', String(selected));
     }
-    if (metricsPages.has(page)) poll();
+    refresh();
   }
-  function connect(value) {
+  async function connect(value) {
+    if (busy) return;
     if (!/^[0-9a-fA-F]{64}$/.test(value)) {
-      show('auth-error', 'Enter a valid 64-character hexadecimal token.');
-      return;
+      show('auth-error', 'Enter the 64-character one-time pairing ticket.'); return;
     }
-    token = value;
-    sessionStorage.setItem('pop-token', token);
-    $('auth').hidden = true;
-    setStatus('Connecting');
-    poll();
+    busy = true;
+    try {
+      const r = await api('/api/pair',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ticket:value})});
+      if (!r.ok) { unpaired('Pairing ticket expired or already used. Restart POP with --pair.'); return; }
+      paired = true; $('token-input').value = ''; $('auth').hidden = true;
+      show('auth-error',''); setStatus('Connecting'); refresh();
+    } catch { show('auth-error','Cannot reach POP over trusted HTTPS.'); }
+    finally { busy = false; }
   }
   const marks = $('tick-marks');
   for (let i = 0; i < 60; i++) {
@@ -130,15 +221,19 @@
       try { await document.exitFullscreen(); } catch {}
     }
   });
-  const fragment = location.hash.slice(1);
-  const saved = sessionStorage.getItem('pop-token') || '';
-  if (/^[0-9a-fA-F]{64}$/.test(fragment)) {
-    connect(fragment);
-    // Never put pairing credentials into network request paths or browser history.
-    history.replaceState(null, '', location.pathname);
-  } else if (/^[0-9a-fA-F]{64}$/.test(saved)) connect(saved);
-  else $('auth').hidden = false;
+  async function boot() {
+    try { sessionStorage.removeItem('pop-token'); } catch {} // v0.1 credentials no longer accepted
+    const fragment = location.hash.slice(1);
+    if (location.hash) history.replaceState(null, '', location.pathname);
+    if (location.protocol !== 'https:') { unpaired('POP requires trusted HTTPS.'); return; }
+    if (/^[0-9a-fA-F]{64}$/.test(fragment)) await connect(fragment);
+    else if (await checkSession()) refresh();
+    else if ($('auth').hidden) schedule();
+  }
   clock(); setInterval(clock, 1000);
-  setInterval(poll, 2500);
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) poll(); });
+  setInterval(() => { if (active()) { poll(); desktop(); } },2500);
+  document.addEventListener('visibilitychange', refresh);
+  window.addEventListener('pagehide', stopSocket);
+  window.addEventListener('pageshow', refresh);
+  boot();
 })();

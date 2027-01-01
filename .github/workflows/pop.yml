@@ -1,0 +1,23 @@
+name: POP validation
+on:
+  push:
+    branches: [main, "pop-v0.2"]
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build both backends and test
+        run: |
+          rustc --version
+          cargo --version
+          bash tests/smoke.sh
+          bash build.sh
+          cargo test --manifest-path backend/Cargo.toml --locked
+          node --check web/app.js
+          python3 tests/v02.py

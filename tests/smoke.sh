@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")/.."
-./build.sh
+bash build-c.sh
 port="${POP_TEST_PORT:-18733}"
 token="$(printf 'a%.0s' {1..64})"
 log=$(mktemp)

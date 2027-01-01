@@ -25,7 +25,7 @@
         <button class="tab" data-page="desktop" aria-pressed="false">DESKTOP</button>
         <button class="tab" data-page="activity" aria-pressed="false">ACTIVITY</button>
       </nav>
-      <div class="status"><span class="status-dot" id="status-dot"></span><span id="status">Connecting</span><span class="version">0.1</span></div>
+      <div class="status"><span class="status-dot" id="status-dot"></span><span id="status">Connecting</span><span class="version">0.2</span></div>
     </header>
 
     <main id="main">
@@ -85,13 +85,13 @@
         </div>
       </section>
 
-      <section id="page-desktop" class="page desktop" aria-label="Desktop controls roadmap" hidden>
-        <div class="panel road-panel"><div class="section-eyebrow">HYPRLAND // WORKSPACES</div><div class="workspace-grid" aria-label="Workspace control planned">
+      <section id="page-desktop" class="page desktop" aria-label="Desktop controls" hidden>
+        <div class="panel road-panel"><div class="section-eyebrow">HYPRLAND // WORKSPACES</div><div class="workspace-grid" aria-label="Workspace control">
           <button disabled>01</button><button disabled>02</button><button disabled>03</button><button disabled>04</button><button disabled>05</button><button disabled>06</button><button disabled>07</button><button disabled>08</button><button disabled>09</button><button disabled>10</button>
-        </div><p class="hint">Workspace switching and live window list are reserved for the authenticated-control phase.</p></div>
+        </div><p class="hint">Waiting for Hyprland workspace status.</p></div>
         <div class="panel road-panel"><div class="section-eyebrow">QUICK LAUNCH / SAFE COMMANDS</div><div class="command-grid">
           <button disabled>⌘ Terminal</button><button disabled>◉ Chrome</button><button disabled>◇ Obsidian</button><button disabled>⌘ Zed</button><button disabled>▣ Files</button><button disabled>⌨ Atlas</button><button disabled>▧ Desktop</button><button disabled>☾ Night light</button>
-        </div><p class="hint">Commands are not exposed over unencrypted HTTP. Lock, suspend, restart and shutdown will require authenticated HTTPS and confirmation.</p></div>
+        </div><p class="hint">Workspace switching is optional and authenticated. Other controls are not enabled yet.</p></div>
       </section>
 
       <section id="page-activity" class="page activity" aria-label="Media and productivity roadmap" hidden>
@@ -100,8 +100,8 @@
       </section>
     </main>
 
-    <footer class="footer"><span>POP <span class="tiny-accent">/</span> MAGELLAN LABS</span><span id="footnote">Landscape only · Trusted LAN · Read-only prototype</span><button id="fullscreen" title="Enter fullscreen">⛶ Fullscreen</button></footer>
-    <section class="auth" id="auth" hidden aria-live="polite"><div class="auth-card"><div class="section-eyebrow">CONNECT TO YOUR PC</div><h2>Pair this screen</h2><p>Open the complete URL shown in the POP terminal, or paste its 64-character token below.</p><input id="token-input" type="password" maxlength="64" placeholder="Session token" autocomplete="off" spellcheck="false"><button id="connect">Connect</button><p id="auth-error" class="auth-error"></p></div></section>
+    <footer class="footer"><span>POP <span class="tiny-accent">/</span> MAGELLAN LABS</span><span id="footnote">Landscape only · Encrypted LAN</span><button id="fullscreen" title="Enter fullscreen">⛶ Fullscreen</button></footer>
+    <section class="auth" id="auth" hidden aria-live="polite"><div class="auth-card"><div class="section-eyebrow">CONNECT TO YOUR PC</div><h2>Pair this screen</h2><p>Scan the one-time pairing QR shown in the POP terminal, or paste the ticket below.</p><input id="token-input" type="password" maxlength="64" placeholder="Pairing ticket" autocomplete="off" spellcheck="false"><button id="connect">Connect</button><p id="auth-error" class="auth-error"></p></div></section>
   </div>
 </body>
 </html>

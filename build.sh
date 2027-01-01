@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")"
-: "${CC:=gcc}"
-mkdir -p build
-"$CC" -std=c17 -O2 -fstack-protector-strong -D_FORTIFY_SOURCE=2 -Wall -Wextra -Wpedantic \
-  src/main.c src/metrics.c -lm -o build/pop
-printf 'Built %s/build/pop\n' "$PWD"
+command -v cargo >/dev/null || { echo "Install rustc and cargo first." >&2; exit 1; }
+if [[ ! -f backend/Cargo.lock ]]; then cargo generate-lockfile --manifest-path backend/Cargo.toml; fi
+cargo build --manifest-path backend/Cargo.toml --release --locked
+printf 'Built %s/backend/target/release/pop\n' "$PWD"

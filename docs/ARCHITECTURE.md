@@ -1,63 +1,42 @@
-# POP engineering notes
+# POP architecture (v0.2 candidate)
 
-## Fixed product constraints
-
-- Product: **POP — PC Over Phone**; separate repository `YASHAS-MN/POP` and local workspace `/home/magellan/Garage/prototypes/POP`.
-- Hyprland is the only intended desktop; Android phone accesses dashboard on local LAN; landscape only.
-- Resource reduction compared with PhoneBox is priority number one, not breadth or polish.
-- Never modify MAGELLAN install, Hyprland session, PhoneBox state, or system boot in v0.1.
-- No service/autostart until the user tests idle, Wi-Fi disconnect and reconnect.
-
-## Process split
+## Design
 
 ```text
-Android browser (renders compass + panels, owns animation)
-         │ HTTPS + authenticated control plane (future)
-         │ HTTP + bearer token, read-only (v0.1, trusted LAN only)
-         ▼
-Single POSIX C process "pop" (blocking accept, no timer)
-         ├── local read-only procfs/sysfs telemetry
-         ├── Hyprland .socket2 events (future, only when connected)
-         ├── MPRIS / CAVA on demand (future)
-         └── existing MAGELLAN screen-time and GitHub cache (future)
+Phone landscape browser
+  HTTPS: fixed assets, pairing, session, desktop query, optional workspace switch
+  WSS: request "metrics" every 2.5s only while telemetry page visible
+                |
+Rustls/ring -> Hyper HTTP/1 -> Axum -> single-threaded Tokio executor
+                |                 |
+       auth/session store      procfs/sysfs (on demand, 1s cache)
+                                  |
+                              Hyprland command socket (on demand)
 ```
 
-Server static routing is intentionally fixed (not a general filesystem server). Network requests do not trigger shell commands. No HTTP mutations are registered, and any POST/PUT/etc returns 405.
+No separate reverse proxy, Node service, Electron, database, audio process or event watcher. HTTP connections limited to 16; upgraded WS sessions limited to 4. TLS handshake and HTTP header deadlines 5s; request body <=1 KiB, WS request <=64 bytes; stale WS closes after 90s. No server periodic telemetry timer. Browser backs off reconnection from 1s to 15s and closes WSS when hidden or on another tab. Desktop data requested only when its tab is visible. Sysfs reads and session persistence are synchronous small operations; slow resources can block executor. Hyprland socket operations async, capped at 512 KiB and 500 ms. No compositor configuration writes.
 
-## User-selected feature modules
+## Security model
 
-| Module | Scope | Current status |
-|---|---|---|
-| Ambient | Clock, date, animated design compass, uptime | Ready |
-| Hardware | CPU / temp; RAM / swap; AMD load; NVIDIA runtime sleep; battery / charging; LAN speed; SSD usage and activity | Ready with host-specific sensor detection limits |
-| Desktop | Live workspaces, window switching, app launch allowlist, Shortcut Atlas, show desktop | Planned: requires secure encrypted control |
-| Controls | Lock, night light, suspend, restart, shutdown | Planned: requires secure encrypted control and confirmations |
-| Media | MPRIS playback and on-demand spectrum | Planned |
-| Productivity | Screen-time and GitHub streak | Planned |
+Specific LAN IPv4 bind only; no plaintext listener or insecure fallback. IP-bound ECDSA server cert signed by user-owned local CA; verify CA fingerprint on phone and use browser trusted HTTPS, not certificate-warning bypass. CA private key remains local and must be protected. User-CA trust can have broad effects on apps accepting it. No automatic trust installation, no root, no internet port forwarding. Pairing URL fragment carries random 256-bit one-time ticket from /dev/urandom; browser removes fragment, submits JSON over TLS. Ticket expires after five minutes, never persisted; fresh startup with --pair replaces pending ticket. A successful pairing replaces prior device session. Session random 256-bit credential stored browser-side as host-only Secure/HttpOnly/SameSite=Strict cookie, server stores SHA-256 digest and 30-day expiry in mode 0600 file (directory 0700, single instance flock). Atomic replacement; old credentials rejected. New or revoked session invalidates prior WS on next client message; no spontaneous telemetry. Cookie not in URLs or local/sessionStorage. Exact Host and Origin checks on mutations and WS; no CORS. Session cookie is checked on all private API queries and every incoming WS message. QR generated using local qrencode once when needed (no phone-driven exec). Revoke via local --revoke restart or authenticated same-origin logout API; no GUI logout yet.
 
-No audio visualizer and no GitHub network fetch run in the server now. Future visualizer should connect to the existing CAVA source only when the media page is visible, stop immediately otherwise, and compare before/after idle PSS.
+API:
+- GET /, /index.html, /app.css, /app.js, /health: public TLS assets/health.
+- GET /api/session, /api/metrics, /api/desktop: valid cookie.
+- POST /api/pair: exact origin, JSON ticket, single use.
+- POST /api/logout: valid cookie, exact origin.
+- POST /api/workspace: valid cookie, exact origin, locally enabled flag, integer workspace 1–10, rate-limited, fixed IPC format.
+- GET /api/ws: exact origin and valid cookie before upgrade; text "metrics" only, no arbitrary actions.
 
-## Security acceptance criteria for remote control
+Not a hardened internet service. Local-user compromise, stolen trusted phone, CA compromise and malicious same-origin scripts outside threat model. No remote shutdown, suspend, app execution, night light or arbitrary shell. Limited rate controls and connection caps mitigate casual misuse, not a comprehensive DoS defense. A formal security review is still pending.
 
-1. Authenticated encrypted LAN transport: HTTPS with device trust, or equivalent. No remote control over plain HTTP.
-2. Persistent phone pairing with random credential in a user-only (mode 0600) data directory; explicit revoke/disconnect.
-3. Prevent cross-site requests and require origin and CSRF defence even on the LAN.
-4. Explicit allowlist for quick launch (`argv` exec, never shell); validate workspace IDs.
-5. Confirm sensitive actions (sleep/reboot/shutdown) on the phone before sending; prevent duplicate actions and rate-limit.
-6. No arbitrary command execution, no root privileges, no internet port forwarding. Test on a trusted LAN only.
+## Feature status
 
-## Resource acceptance criteria
+- Ambient / hardware retained; NVIDIA status now selects display-class PCI device, not HDMI audio; only reads runtime_status (verify sleep on actual laptop). Interface-change network delta reset corrected. Other sensor selection heuristics retained.
+- Desktop: active workspace, occupied workspaces 1–10 and mapped client count, no private window title data. Optional workspace switch through /dispatch workspace ID, not a shell.
+- Window selection/app launch/Atlas/show desktop/night light/power/media/spectrum/screen time/GitHub remain planned. Existing page layout/CSS preserved.
+- No autostart or changes to MAGELLAN, PhoneBox, login or boot.
 
-- Measure PSS and one-core CPU, not just RSS. Idle disconnected ideally near 0% CPU; active metrics expected nonzero.
-- Server must not wake sleeping NVIDIA discrete GPU. Read PCI sysfs `runtime_status`, never `nvidia-smi`.
-- Poll only views that need fresh data. Minimize reads and page activity on inactive/hidden phone tabs.
-- Benchmark repeated paired 60-second samples: PhoneBox alone, POP disconnected, POP overview, POP Vitals, POP media when ready. Do not claim savings from one sample.
-- Target PSS under 15 MiB; any breach is a reason to reconsider implementation or feature.
+## Validation and limitations
 
-## Known limitations / planned corrections
-
-- v0.1 does not yet provide end-to-end encryption and is telemetry-only. Authorization token is not a defence against passive network interception.
-- Default route interface and disk selection are heuristic; disconnected interfaces, unusual filesystem layouts, system without BAT0, multi-battery and non-AMD graphics will report missing/partial values. Disk activity is whole drive, not specifically root filesystem.
-- Battery AC lookup currently handles AC or ACAD names; some machines use another name. This does not affect capacity readings.
-- Orientation locking APIs often require fullscreen and HTTPS; CSS gating always works, browser may decline physical rotation lock.
-- No tests on an actual Hyprland laptop or an Android phone yet. Do not claim real-device validation.
+Existing C baseline is preserved in Git history and src/ untouched; build-c.sh builds it. New JS expects TLS so use old commit for complete C/browser pairing. Static checks and CA generation verified in authoring environment; Rust compiler absent there. GitHub CI/owner tests must compile and run TLS, WS, persistence and mock Hyprland cases. Actual Android trust, reconnect across Wi-Fi loss, real Hyprland IPC and dGPU sleep must be checked on owner machine. See BENCHMARKS.md. Do not claim full feature parity or measured v0.2 overhead until validated.
