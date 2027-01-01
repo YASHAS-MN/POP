@@ -53,3 +53,12 @@ Strict same-origin Host/Origin checks apply to both explicit hosts. Systemd
 starts and monitors one process. Local SIGUSR1 issues a private expiring ticket;
 no token in journal. PWA caches only public static assets. Host-only cookies
 remain origin-isolated. No POP discovery daemon or new dependencies in Rust.
+
+## v0.3 desktop actions
+
+See [DESKTOP.md](DESKTOP.md). Local opt-in flags gate all actions.
+One current-thread Tokio runtime, direct Unix IPC, fixed local dispatch
+allowlist, validated live window addresses. Power separately gated with
+one-use action/session-bound expiry challenge and direct systemctl subprocess
+(no privilege escalation, no shell). Fixed app/Noctalia/MAGELLAN launches use
+the compositor's graphical environment. No new background task.

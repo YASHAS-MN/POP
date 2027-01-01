@@ -2,6 +2,7 @@ mod auth;
 mod hypr;
 mod metrics;
 mod lan;
+mod power;
 use axum::{body::{Body,to_bytes},extract::{Request,State,WebSocketUpgrade,ws::{Message,WebSocket}},http::{HeaderMap,HeaderValue,Method,StatusCode},response::Response,routing::get,Router};
 use hyper::server::conn::http1;
 use hyper_util::{rt::{TokioIo,TokioTimer},service::TowerToHyperService};
@@ -14,7 +15,8 @@ use auth::{Auth,COOKIE,SESSION_SECONDS};
 const CSP:&str="default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
 struct App {
     web:PathBuf, hosts:Vec<String>, managed:Option<PathBuf>, auth:Mutex<Auth>, metrics:Mutex<metrics::Metrics>,
-    ws_slots:Arc<Semaphore>, controls:bool,
+    ws_slots:Arc<Semaphore>, controls:bool, desktop_controls:bool, power_controls:bool,
+    pending_power:Mutex<Option<power::Pending>>, last_atlas:Mutex<Option<Instant>>,
     last_sample:Mutex<Option<(Instant,String)>>,
     last_switch:Mutex<Option<Instant>>,
     last_desktop:Mutex<Option<Instant>>,
@@ -93,13 +95,19 @@ async fn http(State(app):State<Shared>,req:Request)->Response{
             "/sw.js"=>return static_file(&app,"sw.js","application/javascript; charset=utf-8"),
             "/icon-192.png"=>return static_file(&app,"icon-192.png","image/png"),
             "/icon-512.png"=>return static_file(&app,"icon-512.png","image/png"),
-            "/health"=>return plain(StatusCode::OK,"POP 0.2.1 TLS ready\n"),
+            "/health"=>return plain(StatusCode::OK,"POP 0.3 TLS ready\n"),
             "/api/session"=>return if authorized(&app,req.headers()){js(StatusCode::OK,json!({"paired":true}))}else{deny()},
             "/api/metrics"=>return if authorized(&app,req.headers()){response(StatusCode::OK,"application/json; charset=utf-8",sample(&app))}else{deny()},
             "/api/desktop"=>{
                 if !authorized(&app,req.headers()){return deny()}
                 if !permit(&app.last_desktop,Duration::from_millis(500)){return plain(StatusCode::TOO_MANY_REQUESTS,"Busy")}
-                return match hypr::snapshot(app.controls).await{Ok(v)=>js(StatusCode::OK,v),Err(_)=>plain(StatusCode::SERVICE_UNAVAILABLE,"Hyprland unavailable")}
+                return match hypr::snapshot(app.controls,app.desktop_controls,app.power_controls).await{Ok(v)=>js(StatusCode::OK,v),Err(_)=>plain(StatusCode::SERVICE_UNAVAILABLE,"Hyprland unavailable")}
+            }
+            "/api/atlas"=>{
+                if !authorized(&app,req.headers()){return deny()}
+                if !app.desktop_controls{return plain(StatusCode::FORBIDDEN,"Desktop control disabled locally")}
+                if !permit(&app.last_atlas,Duration::from_secs(2)){return plain(StatusCode::TOO_MANY_REQUESTS,"Busy")}
+                return match hypr::shortcuts().await{Ok(v)=>js(StatusCode::OK,v),Err(_)=>plain(StatusCode::SERVICE_UNAVAILABLE,"Hyprland unavailable")}
             }
             _=>return plain(StatusCode::NOT_FOUND,"Not found")
         }
@@ -125,10 +133,44 @@ async fn http(State(app):State<Shared>,req:Request)->Response{
         "/api/workspace"=>{
             if !authorized(&app,req.headers()){return deny()}
             if !app.controls{return plain(StatusCode::FORBIDDEN,"Workspace control disabled locally")}
+            let token=cookie(req.headers()).unwrap_or_default();
             let v=match body(req).await{Ok(v)=>v,Err(r)=>return r};
+            if !app.auth.lock().expect("auth lock").authorized(&token){return deny()}
             let Some(n)=v.get("id").and_then(Value::as_u64).filter(|n|(1..=10).contains(n))else{return plain(StatusCode::BAD_REQUEST,"Workspace must be 1–10")};
             if !permit(&app.last_switch,Duration::from_millis(750)){return plain(StatusCode::TOO_MANY_REQUESTS,"Busy")}
             match hypr::switch(n as u8).await{Ok(())=>js(StatusCode::OK,json!({"ok":true})),Err(_)=>plain(StatusCode::SERVICE_UNAVAILABLE,"Hyprland unavailable")}
+        }
+        "/api/focus"|"/api/action"=>{
+            if !authorized(&app,req.headers()){return deny()}
+            if !app.desktop_controls{return plain(StatusCode::FORBIDDEN,"Desktop controls disabled locally")}
+            let token=cookie(req.headers()).unwrap_or_default();
+            let v=match body(req).await{Ok(v)=>v,Err(r)=>return r};
+            if !app.auth.lock().expect("auth lock").authorized(&token){return deny()}
+            let Some(id)=v.get("id").and_then(Value::as_str)else{return plain(StatusCode::BAD_REQUEST,"Missing action")};
+            if path=="/api/action"&&id!="desktop"&&hypr::command(id).is_none(){return plain(StatusCode::BAD_REQUEST,"Unknown action")}
+            if !permit(&app.last_switch,Duration::from_millis(750)){return plain(StatusCode::TOO_MANY_REQUESTS,"Busy")}
+            let result=if path=="/api/focus"{hypr::focus(id).await}else{hypr::action(id).await};
+            match result{Ok(())=>js(StatusCode::OK,json!({"ok":true})),Err(_)=>plain(StatusCode::SERVICE_UNAVAILABLE,"Action unavailable")}
+        }
+        "/api/power/prepare"|"/api/power/confirm"=>{
+            if !authorized(&app,req.headers()){return deny()}
+            if !app.power_controls{return plain(StatusCode::FORBIDDEN,"Power controls disabled locally")}
+            let token=cookie(req.headers()).unwrap_or_default();
+            let v=match body(req).await{Ok(v)=>v,Err(r)=>return r};
+            if !app.auth.lock().expect("auth lock").authorized(&token){return deny()}
+            let Some(action)=v.get("action").and_then(Value::as_str).filter(|x|power::valid(x))else{return plain(StatusCode::BAD_REQUEST,"Invalid power action")};
+            if path=="/api/power/prepare"{
+                if !permit(&app.last_switch,Duration::from_secs(1)){return plain(StatusCode::TOO_MANY_REQUESTS,"Busy")}
+                return match power::Pending::new(action,&token){
+                    Ok(p)=>{let reply=js(StatusCode::OK,json!({"challenge":p.token(),"expires_in":20}));*app.pending_power.lock().expect("power lock")=Some(p);reply},
+                    Err(_)=>plain(StatusCode::INTERNAL_SERVER_ERROR,"Cannot prepare power action")
+                }
+            }
+            let Some(challenge)=v.get("challenge").and_then(Value::as_str)else{return plain(StatusCode::BAD_REQUEST,"Missing confirmation")};
+            // Consume even an unsuccessful confirmation attempt; never replay.
+            let p=app.pending_power.lock().expect("power lock").take();
+            if !p.is_some_and(|p|p.matches(action,&token,challenge)){return plain(StatusCode::FORBIDDEN,"Confirmation expired or invalid")}
+            match power::execute(action).await{Ok(())=>js(StatusCode::OK,json!({"ok":true})),Err(_)=>plain(StatusCode::SERVICE_UNAVAILABLE,"Power action denied or unavailable")}
         }
         _=>plain(StatusCode::NOT_FOUND,"Not found")
     }
@@ -157,15 +199,17 @@ async fn session(mut s:WebSocket,app:Shared,token:String,_slot:OwnedSemaphorePer
         }
     }
 }
-struct Config{ip:Ipv4Addr,port:u16,web:PathBuf,state:PathBuf,pair:bool,revoke:bool,controls:bool,hostname:Option<String>,interface:Option<String>,managed:bool}
+struct Config{ip:Ipv4Addr,port:u16,web:PathBuf,state:PathBuf,pair:bool,revoke:bool,controls:bool,desktop_controls:bool,power_controls:bool,hostname:Option<String>,interface:Option<String>,managed:bool}
 fn config()->Result<Config,Box<dyn std::error::Error>>{
     let state=std::env::var_os("XDG_STATE_HOME").map(PathBuf::from).or_else(||std::env::var_os("HOME").map(|h|PathBuf::from(h).join(".local/state"))).ok_or("HOME unavailable")?.join("pop");
-    let mut c=Config{ip:Ipv4Addr::LOCALHOST,port:8733,web:"web".into(),state,pair:false,revoke:false,controls:false,hostname:None,interface:None,managed:false};
+    let mut c=Config{ip:Ipv4Addr::LOCALHOST,port:8733,web:"web".into(),state,pair:false,revoke:false,controls:false,desktop_controls:false,power_controls:false,hostname:None,interface:None,managed:false};
     let mut a=std::env::args().skip(1);
     while let Some(k)=a.next(){match k.as_str(){
         "--hostname"=>c.hostname=Some(a.next().ok_or("missing hostname")?),
         "--lan-interface"=>c.interface=Some(a.next().ok_or("missing interface")?),
         "--managed"=>c.managed=true,
+        "--enable-desktop-controls"=>{c.controls=true;c.desktop_controls=true},
+        "--enable-power-controls"=>c.power_controls=true,
         "--pair"=>c.pair=true,"--revoke"=>c.revoke=true,"--enable-workspace-switch"=>c.controls=true,
         "--bind"=>c.ip=a.next().ok_or("missing IP")?.parse()?,
         "--port"=>c.port=a.next().ok_or("missing port")?.parse()?,
@@ -173,6 +217,7 @@ fn config()->Result<Config,Box<dyn std::error::Error>>{
         "--state-dir"=>c.state=a.next().ok_or("missing state path")?.into(),
         _=>return Err(format!("Unknown option {k}").into())
     }}
+    if c.power_controls&&!c.desktop_controls{return Err("Power controls require desktop controls".into())}
     if c.hostname.as_ref().is_some_and(|h|!lan::valid_hostname(h)) ||
        c.interface.as_ref().is_some_and(|i|!lan::valid_interface(i)) ||
        (c.interface.is_some() && c.hostname.is_none()) ||
@@ -225,7 +270,7 @@ async fn main()->Result<(),Box<dyn std::error::Error>>{
     let managed=c.managed.then(||c.state.join("pair-url"));
     if let Some(p)=&managed{let _=std::fs::remove_file(p);}
     let mut pair_signal=tokio::signal::unix::signal(tokio::signal::unix::SignalKind::user_defined1())?;
-    println!("POP v0.2.1 | single-threaded TLS | {origin}/");
+    println!("POP v0.3 | single-threaded TLS | {origin}/");
     if let Some(t)=ticket{publish_pair(&origin,&t,managed.as_deref())?}else{println!("Paired device remembered. Use the local pairing command for a fresh link.")}
     if c.managed{
         let p=c.state.join("managed-ready");
@@ -233,7 +278,7 @@ async fn main()->Result<(),Box<dyn std::error::Error>>{
         let mut ready=OpenOptions::new().write(true).create_new(true).mode(0o600).open(p)?;
         writeln!(ready,"{}",std::process::id())?;
     }
-    let app=Arc::new(App{web:c.web,hosts,managed:managed.clone(),auth:Mutex::new(auth),metrics:Mutex::new(metrics::Metrics::new()),ws_slots:Arc::new(Semaphore::new(4)),controls:c.controls,last_sample:Mutex::new(None),last_switch:Mutex::new(None),last_desktop:Mutex::new(None)});
+    let app=Arc::new(App{web:c.web,hosts,managed:managed.clone(),auth:Mutex::new(auth),metrics:Mutex::new(metrics::Metrics::new()),ws_slots:Arc::new(Semaphore::new(4)),controls:c.controls,desktop_controls:c.desktop_controls,power_controls:c.power_controls,pending_power:Mutex::new(None),last_atlas:Mutex::new(None),last_sample:Mutex::new(None),last_switch:Mutex::new(None),last_desktop:Mutex::new(None)});
     let router=Router::new().route("/api/ws",get(websocket)).fallback(http).with_state(app.clone());
     let connections=Arc::new(Semaphore::new(16));
     let mut terminate=tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;

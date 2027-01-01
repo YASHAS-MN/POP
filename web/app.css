@@ -3,3 +3,13 @@
 @media(max-width:850px) and (orientation:landscape){.shell{padding:7px 9px 5px;gap:5px}.topbar{min-height:33px;gap:5px}.identity{min-width:100px;gap:6px}.identity strong{font-size:15px}.identity span{font-size:6px}.brand-mark{font-size:22px}.status{min-width:75px;font-size:9px}.version{display:none}.tabs{gap:0}.tab{min-width:60px;font-size:8px;padding:7px 6px}.page{gap:6px}.panel{border-radius:10px}.section-eyebrow{font-size:8px}.compass-panel{padding:8px 4px 5px}.compass-footer{font-size:7px}.time-panel{padding:10px}.clock{font-size:clamp(42px,8vw,65px)}.date{font-size:9px;letter-spacing:.07em}.hairline{margin:9px 0}.small-data strong{font-size:13px}.small-data small{font-size:8px}.subtle{font-size:7px}.glance-panel{padding:9px}.glance-grid{gap:5px;margin-top:7px}.metric{padding:6px}.metric small{font-size:8px}.metric strong{margin:3px 0 5px;font-size:clamp(15px,2.8vw,22px)}.link-row{font-size:9px}.link-row strong{font-size:9px}.footer{font-size:7px;min-height:15px}.footer button{font-size:8px;padding:3px 8px}.full-panel,.road-panel{padding:9px}.vitals-grid{gap:5px;margin-top:6px}.stat-tile{padding:7px}.stat-tile span{font-size:8px}.stat-tile small{font-size:8px}.stat-tile strong{font-size:clamp(12px,2.4vw,20px)}.command-grid{gap:5px}.command-grid button{padding:9px 3px}.hint{font-size:9px;line-height:1.4}.activity-grid>div{padding:8px;gap:6px}}
 @media(orientation:portrait){.shell{display:none}.portrait{height:100dvh;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;padding:25px;background:radial-gradient(ellipse at center,#1b1a30,transparent 65%),#090d16}.tilt-icon{font-size:85px;color:var(--lav);transform:rotate(90deg);line-height:1.4}.portrait h1{font-size:24px;font-weight:500}.portrait p{font-size:14px;color:var(--soft);max-width:280px;line-height:1.6}.portrait .eyebrow{font:11px ui-monospace,monospace;color:var(--gold);letter-spacing:.2em}}
 @media(prefers-reduced-motion:reduce){.orbit{animation:none}*{transition:none!important}}
+
+/* Preserve palette and layout; scroll on short landscape displays. */
+#page-desktop .road-panel{overflow:auto;gap:8px}
+#open-windows{grid-template-columns:repeat(3,minmax(0,1fr))}
+#open-windows button{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:8px 4px}
+.small-control{border:1px solid #3d4563;border-radius:6px;background:#121b2c;color:var(--lav);padding:7px;font-size:11px}
+#atlas-list{font-size:11px;line-height:1.5;color:var(--soft)}
+#atlas-list p{margin:3px 0}
+#page-desktop button:not(:disabled){color:var(--lav)}
+#page-desktop button:disabled{opacity:.55}

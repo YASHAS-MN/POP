@@ -1,7 +1,7 @@
 name: POP validation
 on:
   push:
-    branches: [main, "pop-v0.2", "pop-v0.2.1"]
+    branches: [main, "pop-v0.2", "pop-v0.2.1", "pop-v0.3"]
   pull_request:
     branches: [main]
 permissions:
@@ -23,5 +23,7 @@ jobs:
           python3 tests/v02.py
           node --check web/sw.js
           python3 tests/v021.py
+          python3 tests/v03.py
+          python3 tests/benchmark_desktop.py --seconds 5
           for f in scripts/*.sh; do bash -n "$f"; done
           python3 tests/benchmark_v02.py --seconds 5 --rounds 1

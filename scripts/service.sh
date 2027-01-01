@@ -52,6 +52,30 @@ PY
     printf 'POP installed: https://%s:8733/\n' "$host"
     echo 'Use bash scripts/service.sh pair for a new hostname pairing.'
     ;;
+  doctor)
+    load
+    ip=$(current_ip || true)
+    printf 'Hostname: %s\nIPv4: %s\n' "$host" "${ip:-unavailable}"
+    systemctl --user is-active pop.service || true
+    systemctl is-active avahi-daemon || true
+    getent ahostsv4 "$host" || true
+    ss -ltn 'sport = :8733'
+    if [[ -n $ip ]]; then
+      echo '=== TLS via hostname (local DNS bypass, CA still verified) ==='
+      curl --noproxy '*' --cacert "$state/tls/ca.crt" --resolve "$host:8733:$ip" --connect-timeout 3 --max-time 5 --fail --silent --show-error "https://$host:8733/health" || true
+      echo '=== TLS via IP (CA verified) ==='
+      curl --noproxy '*' --cacert "$state/tls/ca.crt" --connect-timeout 3 --max-time 5 --fail --silent --show-error "https://$ip:8733/health" || true
+    fi
+    echo 'Android DNS and reachability must be checked from Android. Existing firewall is unchanged.'
+    ;;
+  controls)
+    load
+    case ${1:-} in off|desktop|power) ;; *) echo 'Usage: service.sh controls off|desktop|power' >&2; exit 1;; esac
+    printf '%s\n' "$1" > "$dest/controls"
+    if [[ -n ${HYPRLAND_INSTANCE_SIGNATURE:-} ]]; then systemctl --user import-environment HYPRLAND_INSTANCE_SIGNATURE; fi
+    systemctl --user restart pop.service
+    echo "POP local control mode: $1"
+    ;;
   status)
     load; printf 'Hostname: https://%s:8733/\n' "$host"
     printf 'Current LAN IPv4: %s\n' "$(current_ip || true)"
@@ -65,6 +89,12 @@ PY
   pair)
     load
     [[ ${1:-} == "" || ${1:-} == "--ip" ]] || exit 1
+    if [[ ${1:-} == --ip ]]; then
+      ip=$(current_ip); [[ -n $ip ]] || { echo 'No LAN IPv4.' >&2; exit 1; }
+      if ! openssl verify -CAfile "$state/tls/ca.crt" -verify_ip "$ip" -purpose sslserver "$state/tls/server.pem" >/dev/null 2>&1; then
+        systemctl --user restart pop.service
+      fi
+    fi
     systemctl --user is-active --quiet pop.service
     for ((i=0;i<100;i++)); do
       pid=$(systemctl --user show pop.service -p MainPID --value)
@@ -99,5 +129,5 @@ PY
     rm -f -- "$state/pair-url" "$state/managed-ready"
     echo 'Service removed. Existing CA and paired session retained; firewall and other applications untouched.'
     ;;
-  *) echo 'Usage: service.sh install INTERFACE [DNS_HOSTNAME] | status | start | stop | restart | refresh | pair [--ip] | uninstall'; exit 1 ;;
+  *) echo 'Usage: service.sh install INTERFACE [DNS_HOSTNAME] | status | doctor | controls off|desktop|power | start | stop | restart | refresh | pair [--ip] | uninstall'; exit 1 ;;
 esac

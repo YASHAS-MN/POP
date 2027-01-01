@@ -2,6 +2,14 @@
 
 Lightweight LAN companion for Hyprland. Landscape Android browser, native Linux daemon. Separate from MAGELLAN. PhoneBox is not modified.
 
+## v0.3 (development candidate)
+
+Desktop controls, phone Shortcut Atlas, fixed local launchers, opt-in
+confirmed power controls and connectivity/PWA diagnostics. See
+[upgrade, local validation and benchmark instructions](docs/DESKTOP.md).
+Existing v0.2.1 CA and paired session remain. Media and Activity features
+are still deferred. No MAGELLAN or PhoneBox changes.
+
 ## v0.2.1 (development candidate)
 
 Automatic user service, existing Avahi LAN hostname, same-CA TLS, local

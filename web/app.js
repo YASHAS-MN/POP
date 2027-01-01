@@ -74,7 +74,7 @@
     if (socket) { const old = socket; socket = null; old.close(); }
   }
   function unpaired(message = 'Open a fresh pairing link from the PC.') {
-    paired = false; stopSocket();
+    paired = false; stopSocket(); desktopUnavailable('Pairing required.');
     $('auth').hidden = false;
     show('auth-error', message);
     setStatus('Pair again', 'down');
@@ -128,7 +128,16 @@
   const workspaceGrid = document.querySelector('.workspace-grid');
   const workspaceHint = workspaceGrid.parentElement.querySelector('.hint');
   const workspaceButtons = [...workspaceGrid.querySelectorAll('button')];
+  const actionButtons = [...document.querySelectorAll('[data-action]')];
+  const powerButtons = [...document.querySelectorAll('[data-power]')];
+  const windowGrid = $('open-windows');
+  let windowSignature = '';
+  let commandBusy = false;
   function desktopUnavailable(message) {
+    actionButtons.concat(powerButtons).forEach(b => b.disabled = true);
+    $('phone-atlas').disabled = true;
+    windowGrid.replaceChildren(); windowSignature = '';
+    $('atlas-list').hidden = true; $('atlas-list').replaceChildren();
     workspaceButtons.forEach(b => { b.disabled = true; b.removeAttribute('aria-current'); b.style.borderColor = ''; });
     workspaceHint.textContent = message;
   }
@@ -148,6 +157,22 @@
         b.style.borderColor = current ? '#c4b2ff' : '';
         b.title = occupied ? occupied.windows + ' open windows' : 'No windows';
       });
+      actionButtons.forEach(b => b.disabled = !d.can_control);
+      powerButtons.forEach(b => b.disabled = !d.can_power);
+      $('phone-atlas').disabled = !d.can_control;
+      $('control-hint').textContent = d.can_control ? (d.can_power ? 'Desktop and confirmed power controls enabled.' : 'Desktop controls enabled. Power disabled.') : 'Enable controls locally on the PC.';
+      const windows = Array.isArray(d.windows) ? d.windows : [];
+      const signature = JSON.stringify([d.can_control,windows]);
+      if (signature !== windowSignature) {
+        windowSignature = signature; windowGrid.replaceChildren();
+        windows.forEach(w => {
+          const button = document.createElement('button');
+          button.textContent = (w.focused ? '● ' : '') + w.class + (w.workspace == null ? '' : ' · ' + w.workspace);
+          button.disabled = !d.can_control;
+          button.addEventListener('click', () => command('/api/focus', {id:w.id}));
+          windowGrid.appendChild(button);
+        });
+      }
       workspaceHint.textContent = 'Workspace ' + (d.active ?? '—') + ' · ' + d.client_count +
         ' open applications/windows · ' + (d.can_switch ? 'Switching enabled' : 'Read-only');
       setStatus('Secure LAN','up');
@@ -163,6 +188,56 @@
       desktop();
     } catch { desktopUnavailable('Connection unavailable.'); }
   }));
+  async function command(path, data) {
+    if (commandBusy || !paired || !active() || activePage !== 'desktop') return;
+    commandBusy = true;
+    try {
+      const r = await api(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
+      if (r.status === 401) return unpaired();
+      $('control-hint').textContent = r.ok ? 'Action requested.' : 'Action unavailable or denied.';
+      if (r.ok) desktop();
+    } catch { desktopUnavailable('Connection unavailable.'); }
+    finally { commandBusy = false; }
+  }
+  actionButtons.forEach(b => b.addEventListener('click', () => {if (!b.disabled) command('/api/action',{id:b.dataset.action});}));
+  powerButtons.forEach(b => b.addEventListener('click', async () => {
+    if (b.disabled || commandBusy || !paired || !active() || activePage !== 'desktop') return;
+    commandBusy = true;
+    const action = b.dataset.power;
+    try {
+      const opts = data => ({method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
+      const r = await api('/api/power/prepare',opts({action}));
+      if (r.status === 401) return unpaired();
+      if (!r.ok) throw new Error();
+      const data = await r.json();
+      if (!window.confirm(action.toUpperCase() + ' your laptop? Unsaved work or connection may be interrupted.')) return;
+      if (!paired || !active() || activePage !== 'desktop') return;
+      const q = await api('/api/power/confirm',opts({action,challenge:data.challenge}));
+      if (q.status === 401) return unpaired();
+      $('control-hint').textContent = q.ok ? 'Power action requested.' : 'Confirmation expired or action denied.';
+    } catch { $('control-hint').textContent = 'Power request unavailable; check laptop before retrying.'; }
+    finally { commandBusy = false; }
+  }));
+  $('phone-atlas').addEventListener('click', async () => {
+    if ($('phone-atlas').disabled || !paired || !active()) return;
+    const list = $('atlas-list');
+    if (!list.hidden) {list.hidden = true; return;}
+    try {
+      const r = await api('/api/atlas');
+      if (r.status === 401) return unpaired();
+      if (!r.ok) throw new Error();
+      const data = await r.json();
+      if (!paired || !active() || activePage !== 'desktop') return;
+      list.replaceChildren();
+      for (const b of data.bindings) {
+        const p = document.createElement('p');
+        const mods = [[64,'Super'],[4,'Ctrl'],[8,'Alt'],[1,'Shift'],[2,'Caps'],[16,'Mod2'],[32,'Mod3'],[128,'Mod5']].filter(([mask]) => b.mods & mask).map(([,name]) => name);
+        p.textContent = [...mods,b.key].join(' + ') + ' — ' + b.action;
+        list.appendChild(p);
+      }
+      list.hidden = false;
+    } catch { $('control-hint').textContent = 'Shortcut Atlas unavailable.'; }
+  });
   async function refresh() {
     if (!active()) { stopSocket(); return; }
     if (!paired && $('auth').hidden) { if (await checkSession()) return refresh(); if ($('auth').hidden) schedule(); return; }
@@ -236,5 +311,23 @@
   window.addEventListener('pagehide', stopSocket);
   window.addEventListener('pageshow', refresh);
   boot();
-  if (location.protocol === "https:" && "serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
+  let installPrompt = null;
+  let swState = 'not registered';
+  const installButton = $('install-app');
+  if (matchMedia('(display-mode: standalone)').matches) installButton.hidden = true;
+  window.addEventListener('beforeinstallprompt', e => {
+    e.preventDefault(); installPrompt = e; installButton.textContent = 'Install app';
+  });
+  window.addEventListener('appinstalled', () => {installPrompt = null; installButton.hidden = true;});
+  installButton.addEventListener('click', async () => {
+    if (installPrompt) {
+      const prompt = installPrompt; installPrompt = null;
+      try {await prompt.prompt(); await prompt.userChoice;} catch {}
+      return;
+    }
+    alert('Secure context: ' + window.isSecureContext + '\nService worker: ' + swState + '\nInstall prompt: not offered by browser\nUse browser menu > Add to Home screen / Install app if available. Otherwise bookmark POP and use fullscreen. Do not bypass TLS warnings.');
+  });
+  if (window.isSecureContext && "serviceWorker" in navigator) {
+    navigator.serviceWorker.register("/sw.js").then(() => {swState = 'registered'; navigator.serviceWorker.ready.then(() => {swState = 'active';});}).catch(() => {swState = 'registration failed';});
+  } else swState = 'unavailable';
 })();

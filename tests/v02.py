@@ -14,7 +14,7 @@ class Fixture:
     def __init__(self,base):
         self.path=base/"hypr"/"fixture_1"/".socket.sock";self.path.parent.mkdir(parents=True)
         self.sock=socket.socket(socket.AF_UNIX);self.sock.bind(str(self.path));self.sock.listen()
-        self.sock.settimeout(.1);self.stop=False;self.commands=[];self.active=1
+        self.sock.settimeout(.1);self.stop=False;self.commands=[];self.active=1;self.name="1"
         self.thread=threading.Thread(target=self.serve,daemon=True);self.thread.start()
     def serve(self):
         while not self.stop:
@@ -26,9 +26,13 @@ class Fixture:
                 try:
                     q=c.recv(1024).decode();self.commands.append(q)
                     if q=="j/workspaces":r=[{"id":1,"windows":2},{"id":2,"windows":1}]
-                    elif q=="j/activeworkspace":r={"id":self.active}
-                    elif q=="j/clients":r=[{"mapped":True},{"mapped":True},{"mapped":False}]
-                    elif q=="/dispatch workspace 2":self.active=2;c.sendall(b"ok");continue
+                    elif q=="j/activeworkspace":r={"id":self.active,"name":self.name}
+                    elif q=="j/clients":r=[{"mapped":True,"address":"0x123","class":"Terminal","title":"PRIVATE TITLE","workspace":{"id":1},"focusHistoryID":0},{"mapped":True,"address":"0x456","class":"Chrome","workspace":{"id":2},"focusHistoryID":1},{"mapped":False,"address":"0x789","class":"Hidden"}]
+                    elif q=="j/binds":r=[{"key":"T","modmask":64,"dispatcher":"exec","arg":"gnome-terminal"},{"key":"X","modmask":64,"dispatcher":"exec","arg":"PRIVATE ARG"},{"key":"2","modmask":64,"dispatcher":"workspace","arg":"2"}]
+                    elif q=="/dispatch workspace 2":self.active=2;self.name="2";c.sendall(b"ok");continue
+                    elif q=="/dispatch workspace name:desktop":self.name="desktop";c.sendall(b"ok");continue
+                    elif q=="/dispatch workspace previous":self.name="2";c.sendall(b"ok");continue
+                    elif q in ("/dispatch focuswindow address:0x123","/dispatch exec gnome-terminal","/dispatch exec google-chrome","/dispatch exec ~/.local/bin/obsidian","/dispatch exec zed","/dispatch exec nemo","/dispatch exec ~/.config/magellan-atlas/magellan-atlas","/dispatch exec ~/.local/bin/toggle-nightlight","/dispatch exec noctalia msg session lock"):c.sendall(b"ok");continue
                     else:c.sendall(b"invalid");continue
                     c.sendall(json.dumps(r).encode())
                 except (OSError,UnicodeError):pass
