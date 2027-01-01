@@ -59,6 +59,9 @@ const n=()=>calls.length;
   assert(calls.at(-1).path.endsWith('/confirm'));assert.equal(calls.at(-1).body.action,'shutdown');
   open();await click('restart');advance(5001);await click('restart');
   assert(calls.at(-1).path.endsWith('/prepare'),'expired challenge cannot confirm');close();
+  open();await click('restart');now+=5500; // timers suspended while the wall clock advances
+  const beforeExpired=n();await click('restart');assert.equal(n(),beforeExpired,'stalled timer must not extend confirmation');
+  assert(!element('restart').classList.contains('sure'));close();
   let resolve;delay=new Promise(r=>{resolve=r});open();
   const pending=click('shutdown');close();open();resolve();await pending;delay=null;
   assert(!element('shutdown').classList.contains('sure'),'late response cannot arm reopened modal');

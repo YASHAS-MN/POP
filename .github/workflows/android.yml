@@ -1,0 +1,58 @@
+name: POP Android test APK
+on:
+  push:
+    branches: ["pop-v1.0-android"]
+  pull_request:
+    branches: [main]
+    paths: ["android/**", ".github/workflows/android.yml", "web/**"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v3
+      - run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+      - name: Unit tests, lint, build
+        run: |
+          gradle -p android --no-daemon -PpopTestBuild=true :app:testReleaseUnitTest :app:lintRelease :app:assembleRelease
+      - name: Sign disposable, non-debuggable test APK and verify
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/pop-android"
+          mkdir -p "$out"
+          store="$RUNNER_TEMP/pop-test.jks"
+          pass=$(openssl rand -hex 24)
+          echo "::add-mask::$pass"
+          keytool -genkeypair -keystore "$store" -storepass "$pass" -keypass "$pass" -alias pop-test -keyalg RSA -keysize 2048 -validity 365 -dname "CN=POP disposable test build" >/dev/null
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          input=android/app/build/outputs/apk/release/app-release-unsigned.apk
+          "$tools/zipalign" -p -f 4 "$input" "$RUNNER_TEMP/pop-aligned.apk"
+          export POP_TEST_KEY_PASSWORD="$pass"
+          "$tools/apksigner" sign --ks "$store" --ks-key-alias pop-test --ks-pass env:POP_TEST_KEY_PASSWORD --key-pass env:POP_TEST_KEY_PASSWORD --out "$out/POP-v1.0.0-rc1-test.apk" "$RUNNER_TEMP/pop-aligned.apk"
+          "$tools/apksigner" verify --verbose --print-certs "$out/POP-v1.0.0-rc1-test.apk"
+          "$tools/aapt" dump badging "$out/POP-v1.0.0-rc1-test.apk" > "$out/apk-info.txt"
+          grep -F "package: name='io.github.yashasmn.pop.test'" "$out/apk-info.txt"
+          if grep -q 'application-debuggable' "$out/apk-info.txt"; then echo "Unexpected debuggable APK"; exit 1; fi
+          "$tools/aapt" dump permissions "$out/POP-v1.0.0-rc1-test.apk"
+          cd "$out"
+          sha256sum POP-v1.0.0-rc1-test.apk > SHA256SUMS
+          wc -c POP-v1.0.0-rc1-test.apk
+          rm -f "$store"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: POP-Android-test-${{ github.sha }}
+          path: ${{ runner.temp }}/pop-android/
+          if-no-files-found: error
+          retention-days: 30

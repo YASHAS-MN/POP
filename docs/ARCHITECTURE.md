@@ -93,7 +93,7 @@ See [ACTIVITY.md](ACTIVITY.md).
 ## v0.5 phone interface and app usage
 
 `web/` is five full-screen sections in a native scroll-snap row, each drawn on
-an 892 x 412 stage scaled to the phone. One 2.5 s timer asks only for the data
+a responsive logical stage with an 892 x 412 minimum, uniformly scaled and extended to fill the usable landscape viewport. One 2.5 s timer asks only for the data
 of the page that is open; a hidden browser asks for nothing. The moving parts
 of the logo are separate layers, so the phone composites them instead of
 redrawing the picture. The layout shifts by up to 3 px each minute against OLED
@@ -119,3 +119,29 @@ GitHub levels, `/api/session` adds what the PC allows and its thread count, and
 the service, and a late session check can no longer undo a fresh pairing.
 
 Night light has no readable state in Noctalia, so its icon only confirms a tap.
+
+
+## Android wrapper (1.0 release candidate)
+
+One Kotlin Activity hosts the platform WebView; no native bridge, no bundled
+browser, no native background service or new PC dependencies. The system
+window handles immersive mode, landscape, cutouts and keep-awake. It permits
+only the configured local HTTPS origin, refuses cleartext, blocks unrelated
+navigation and file/content access, and cancels every TLS error. Android
+validates the certificate chain and hostname against the system and explicitly
+installed user CA stores; there is no certificate pinning or SSL override.
+The browser cookie is still Secure/HttpOnly/SameSite and lives in WebView's
+private cookie store. A new pairing replaces the previous single device.
+Only the normalized origin is saved by the native app; never a pairing ticket.
+
+The wrapper sends fixed lifecycle events to the existing frontend, which
+closes metrics/spectrum sockets and disarms power confirmation in the
+background. WebView timers are paused while the Activity is paused. Native
+fullscreen/keep-awake replace the PWA browser APIs in this mode; the wrapper
+does not register a service worker. The browser/PWA remains supported. The
+Linux daemon is unchanged and must still be installed and running separately.
+
+The test APK is minified, non-debuggable, separately identified and signed by a
+disposable CI key; size is reported by the build. Actual Android WebView RAM,
+battery/thermal behavior, local DNS and lifecycle/TLS behavior require device
+testing. No public release until that validation and durable signing are set up.

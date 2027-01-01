@@ -5,7 +5,9 @@
   const show = (id, v) => { const e = $(id); if (e.textContent !== v) e.textContent = v; };
   const json = data => ({method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
   const names = ['home','desktop','today','perf','music'];
-  const visible = () => !document.hidden;
+  const nativeWrapper = /\bPOPAndroid\//.test(navigator.userAgent);
+  let nativePaused = false;
+  const visible = () => !document.hidden && !nativePaused;
   let page = 'home', paired = false, epoch = 0;
   const on = p => paired && visible() && page === p;
 
@@ -207,7 +209,9 @@
     if (!paired || !can.power || !menu.open || preparing || confirming) return;
     const action = button.dataset.power, label = action === 'shutdown' ? 'shut down' : 'reboot';
     if (sure?.action === action) {
-      if (Date.now() - sure.at <= 500) return; // a fast double tap is never confirmation
+      const age = Date.now() - sure.at;
+      if (age <= 500) return; // a fast double tap is never confirmation
+      if (age > 5000) { disarm('Confirmation expired. Choose an action again.'); return; } // timer may have paused
       const challenge = sure.challenge;
       confirming = true; closePower();
       try {
@@ -403,10 +407,11 @@
   }
   let awake = null;
   async function stay() {
-    if (!navigator.wakeLock || awake || !visible() || !paired) return;
+    if (nativeWrapper || !navigator.wakeLock || awake || !visible() || !paired) return;
     try { awake = await navigator.wakeLock.request('screen'); awake.addEventListener('release', () => { awake = null; }); } catch { awake = null; }
   }
   async function toggleFullscreen() {
+    if (nativeWrapper) { fit(); return; } // Android owns immersive mode
     try {
       if (document.fullscreenElement) {
         await document.exitFullscreen();
@@ -426,6 +431,10 @@
   window.visualViewport?.addEventListener('resize', fit);
   document.addEventListener('fullscreenchange', fit);
   document.addEventListener('visibilitychange', refresh);
+  if (nativeWrapper) {
+    addEventListener('pop-native-pause', () => { nativePaused = true; refresh(); });
+    addEventListener('pop-native-resume', () => { nativePaused = false; fit(); refresh(); });
+  }
   addEventListener('pagehide', () => { closePower(); stopSocket(); stopSound(); });
   addEventListener('pageshow', refresh);
   setInterval(clock, 1000); clock(); fit();
@@ -434,5 +443,5 @@
   if (location.protocol !== 'https:') unpaired('POP needs its trusted HTTPS address.');
   else if (/^[0-9a-fA-F]{64}$/.test(ticket)) pair(ticket);
   else check();
-  if (isSecureContext && 'serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+  if (!nativeWrapper && isSecureContext && 'serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 })();

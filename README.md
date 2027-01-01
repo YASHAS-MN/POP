@@ -2,6 +2,17 @@
 
 Lightweight LAN companion for Hyprland. Landscape Android browser, native Linux daemon. Separate from MAGELLAN. PhoneBox is not modified.
 
+## Android 1.0 release candidate
+
+A separate, dependency-light Kotlin Android wrapper loads the existing POP
+interface over trusted LAN HTTPS. Native landscape, immersive system bars,
+display cutout protection and screen keep-awake; no Android background
+service. The app has one network permission, no native JS bridge, and never
+bypasses a TLS error. Back opens the server-address sheet (or dismisses the
+power menu). The previously installed POP user CA is supported. Each app
+needs a new one-time pairing because WebView and browser cookies are separate.
+See [Android setup, security and test APK instructions](docs/ANDROID.md).
+
 ## v0.5 (development candidate)
 
 New phone interface: five pages on pure black in neon purple, one swipe apart.
