@@ -13,3 +13,5 @@
 #atlas-list p{margin:3px 0}
 #page-desktop button:not(:disabled){color:var(--lav)}
 #page-desktop button:disabled{opacity:.55}
+
+#activity-apps{margin-top:8px;max-height:100px;overflow:auto}#activity-apps p{font-size:11px;margin:3px 0;color:var(--muted);overflow-wrap:anywhere}.media-controls{margin:6px 0}.sound-bars span{transition:height .09s linear,opacity .09s linear}

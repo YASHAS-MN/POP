@@ -73,3 +73,19 @@ Cargo. Artifact integrity verification is not independent code signing; trust
 the repository and GitHub Actions run. No binaries committed to Git, no
 third-party updater process, no automatic self-update, and no runtime overhead.
 See [PREBUILT.md](PREBUILT.md).
+
+
+## v0.4 on-demand activity
+
+The Activity tab asks for MPRIS metadata every 5 seconds and local productivity
+data every 30 seconds, only while visible. Existing desktop opt-in and the
+single paired cookie gate these endpoints. The backend runs playerctl with
+fixed arguments and bounded output/deadline. Screen time uses Noctalia's
+daily hourly totals; GitHub uses the configured dial cache, never the network.
+Files are bounded; missing/stale data is not represented as zero. CAVA runs
+only on an explicit authenticated WSS request, once at a time, at 10 FPS
+with 16 bounded amplitude values; visibility change closes the connection,
+and a 7-second client lease also ends capture on network loss. No new Rust
+libraries or permanent processes, and no changes to MAGELLAN or PhoneBox.
+Physical audio, resource usage and Android UI still need owner validation.
+See [ACTIVITY.md](ACTIVITY.md).

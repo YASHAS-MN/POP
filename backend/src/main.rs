@@ -1,3 +1,4 @@
+mod activity;
 mod auth;
 mod hypr;
 mod metrics;
@@ -20,6 +21,8 @@ struct App {
     last_sample:Mutex<Option<(Instant,String)>>,
     last_switch:Mutex<Option<Instant>>,
     last_desktop:Mutex<Option<Instant>>,
+    last_media:Mutex<Option<Instant>>, last_activity:Mutex<Option<Instant>>,
+    spectrum_slots:Arc<Semaphore>,
 }
 type Shared=Arc<App>;
 fn headers(r:&mut Response){
@@ -95,9 +98,19 @@ async fn http(State(app):State<Shared>,req:Request)->Response{
             "/sw.js"=>return static_file(&app,"sw.js","application/javascript; charset=utf-8"),
             "/icon-192.png"=>return static_file(&app,"icon-192.png","image/png"),
             "/icon-512.png"=>return static_file(&app,"icon-512.png","image/png"),
-            "/health"=>return plain(StatusCode::OK,"POP 0.3 TLS ready\n"),
+            "/health"=>return plain(StatusCode::OK,"POP 0.4 TLS ready\n"),
             "/api/session"=>return if authorized(&app,req.headers()){js(StatusCode::OK,json!({"paired":true}))}else{deny()},
             "/api/metrics"=>return if authorized(&app,req.headers()){response(StatusCode::OK,"application/json; charset=utf-8",sample(&app))}else{deny()},
+            "/api/media"|"/api/activity"=>{
+                if !authorized(&app,req.headers()){return deny()}
+                if !app.desktop_controls{return plain(StatusCode::FORBIDDEN,"Activity disabled locally")}
+                if path=="/api/media"{
+                    if !permit(&app.last_media,Duration::from_secs(2)){return plain(StatusCode::TOO_MANY_REQUESTS,"Busy")}
+                    return js(StatusCode::OK,activity::media(true).await)
+                }
+                if !permit(&app.last_activity,Duration::from_secs(10)){return plain(StatusCode::TOO_MANY_REQUESTS,"Busy")}
+                return js(StatusCode::OK,activity::productivity())
+            }
             "/api/desktop"=>{
                 if !authorized(&app,req.headers()){return deny()}
                 if !permit(&app.last_desktop,Duration::from_millis(500)){return plain(StatusCode::TOO_MANY_REQUESTS,"Busy")}
@@ -140,6 +153,16 @@ async fn http(State(app):State<Shared>,req:Request)->Response{
             if !permit(&app.last_switch,Duration::from_millis(750)){return plain(StatusCode::TOO_MANY_REQUESTS,"Busy")}
             match hypr::switch(n as u8).await{Ok(())=>js(StatusCode::OK,json!({"ok":true})),Err(_)=>plain(StatusCode::SERVICE_UNAVAILABLE,"Hyprland unavailable")}
         }
+        "/api/media/action"=>{
+            if !authorized(&app,req.headers()){return deny()}
+            if !app.desktop_controls{return plain(StatusCode::FORBIDDEN,"Media control disabled locally")}
+            let token=cookie(req.headers()).unwrap_or_default();
+            let v=match body(req).await{Ok(v)=>v,Err(r)=>return r};
+            if !app.auth.lock().expect("auth lock").authorized(&token){return deny()}
+            let Some(id)=v.get("id").and_then(Value::as_str).filter(|s|activity::valid_action(s))else{return plain(StatusCode::BAD_REQUEST,"Unknown media action")};
+            if !permit(&app.last_switch,Duration::from_millis(750)){return plain(StatusCode::TOO_MANY_REQUESTS,"Busy")}
+            if activity::action(id).await{js(StatusCode::OK,json!({"ok":true}))}else{plain(StatusCode::SERVICE_UNAVAILABLE,"Player unavailable")}
+        }
         "/api/focus"|"/api/action"=>{
             if !authorized(&app,req.headers()){return deny()}
             if !app.desktop_controls{return plain(StatusCode::FORBIDDEN,"Desktop controls disabled locally")}
@@ -181,6 +204,19 @@ async fn websocket(State(app):State<Shared>,h:HeaderMap,ws:WebSocketUpgrade)->Re
     if !app.auth.lock().expect("auth lock").authorized(&t){return deny()}
     let Ok(slot)=app.ws_slots.clone().try_acquire_owned()else{return plain(StatusCode::SERVICE_UNAVAILABLE,"Too many connections")};
     let mut r=ws.max_message_size(64).max_frame_size(64).on_upgrade(move|s|session(s,app,t,slot));
+    headers(&mut r);r
+}
+async fn spectrum_ws(State(app):State<Shared>,h:HeaderMap,ws:WebSocketUpgrade)->Response{
+    if !origin_ok(&app,&h){return plain(StatusCode::FORBIDDEN,"Unexpected host or origin")}
+    let Some(t)=cookie(&h)else{return deny()};
+    if !app.auth.lock().expect("auth lock").authorized(&t){return deny()}
+    if !app.desktop_controls{return plain(StatusCode::FORBIDDEN,"Activity disabled locally")}
+    let Ok(slot)=app.spectrum_slots.clone().try_acquire_owned()else{return plain(StatusCode::SERVICE_UNAVAILABLE,"Spectrum already in use")};
+    let config=app.web.join("cava.conf");
+    let mut r=ws.max_message_size(64).max_frame_size(64).on_upgrade(move|s|async move{
+        let _slot=slot;
+        activity::spectrum(s,config,move||app.auth.lock().expect("auth lock").authorized(&t)).await;
+    });
     headers(&mut r);r
 }
 async fn session(mut s:WebSocket,app:Shared,token:String,_slot:OwnedSemaphorePermit){
@@ -270,7 +306,7 @@ async fn main()->Result<(),Box<dyn std::error::Error>>{
     let managed=c.managed.then(||c.state.join("pair-url"));
     if let Some(p)=&managed{let _=std::fs::remove_file(p);}
     let mut pair_signal=tokio::signal::unix::signal(tokio::signal::unix::SignalKind::user_defined1())?;
-    println!("POP v0.3 | single-threaded TLS | {origin}/");
+    println!("POP v0.4 | single-threaded TLS | {origin}/");
     if let Some(t)=ticket{publish_pair(&origin,&t,managed.as_deref())?}else{println!("Paired device remembered. Use the local pairing command for a fresh link.")}
     if c.managed{
         let p=c.state.join("managed-ready");
@@ -278,8 +314,8 @@ async fn main()->Result<(),Box<dyn std::error::Error>>{
         let mut ready=OpenOptions::new().write(true).create_new(true).mode(0o600).open(p)?;
         writeln!(ready,"{}",std::process::id())?;
     }
-    let app=Arc::new(App{web:c.web,hosts,managed:managed.clone(),auth:Mutex::new(auth),metrics:Mutex::new(metrics::Metrics::new()),ws_slots:Arc::new(Semaphore::new(4)),controls:c.controls,desktop_controls:c.desktop_controls,power_controls:c.power_controls,pending_power:Mutex::new(None),last_atlas:Mutex::new(None),last_sample:Mutex::new(None),last_switch:Mutex::new(None),last_desktop:Mutex::new(None)});
-    let router=Router::new().route("/api/ws",get(websocket)).fallback(http).with_state(app.clone());
+    let app=Arc::new(App{web:c.web,hosts,managed:managed.clone(),auth:Mutex::new(auth),metrics:Mutex::new(metrics::Metrics::new()),ws_slots:Arc::new(Semaphore::new(4)),controls:c.controls,desktop_controls:c.desktop_controls,power_controls:c.power_controls,pending_power:Mutex::new(None),last_atlas:Mutex::new(None),last_sample:Mutex::new(None),last_switch:Mutex::new(None),last_desktop:Mutex::new(None),last_media:Mutex::new(None),last_activity:Mutex::new(None),spectrum_slots:Arc::new(Semaphore::new(1))});
+    let router=Router::new().route("/api/ws",get(websocket)).route("/api/spectrum",get(spectrum_ws)).fallback(http).with_state(app.clone());
     let connections=Arc::new(Semaphore::new(16));
     let mut terminate=tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
     let interrupt=tokio::signal::ctrl_c();tokio::pin!(interrupt);

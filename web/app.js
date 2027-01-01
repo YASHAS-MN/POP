@@ -74,7 +74,7 @@
     if (socket) { const old = socket; socket = null; old.close(); }
   }
   function unpaired(message = 'Open a fresh pairing link from the PC.') {
-    paired = false; stopSocket(); desktopUnavailable('Pairing required.');
+    paired = false; stopSocket(); stopSpectrum(); activityUnavailable('Pairing required.'); desktopUnavailable('Pairing required.');
     $('auth').hidden = false;
     show('auth-error', message);
     setStatus('Pair again', 'down');
@@ -238,14 +238,117 @@
       list.hidden = false;
     } catch { $('control-hint').textContent = 'Shortcut Atlas unavailable.'; }
   });
+  // Activity has no server-side timer. Only the visible tab asks for data.
+  let mediaBusy = false, statsBusy = false, mediaActionBusy = false;
+  let spectrum = null, heartbeat = null;
+  let activityGeneration = 0;
+  let nextStats = 0, nextMedia = 0;
+  const mediaButtons = [...document.querySelectorAll('[data-media]')];
+  const bars = [...document.querySelectorAll('.sound-bars span')];
+  const wantActivity = () => paired && active() && activePage === 'activity';
+  const duration = s => {
+    const m = Math.floor(s / 60);
+    return m >= 60 ? Math.floor(m / 60) + 'h ' + m % 60 + 'm' : m + 'm';
+  };
+  function stopSpectrum(message = 'Off · starts only on request') {
+    clearInterval(heartbeat); heartbeat = null;
+    if (spectrum) { const old = spectrum; spectrum = null; old.close(); }
+    bars.forEach(b => { b.style.height = '5px'; b.style.opacity = '.3'; });
+    show('spectrum-toggle', 'Start spectrum'); show('spectrum-hint', message);
+  }
+  function activityUnavailable(message) {
+    mediaButtons.forEach(b => b.disabled = true);
+    $('spectrum-toggle').disabled = true; stopSpectrum();
+    show('media-title', 'No active player'); show('media-detail', message);
+    show('today-screen', '—'); show('today-streak', '—');
+    show('screen-detail', 'Noctalia'); show('streak-detail', 'MAGELLAN cache');
+    $('activity-apps').replaceChildren(); show('activity-hint', message);
+  }
+  async function media(force = false) {
+    if (!wantActivity() || mediaBusy || (!force && Date.now() < nextMedia)) return;
+    mediaBusy = true; nextMedia = Date.now()+5000;
+    const generation = activityGeneration;
+    try {
+      const r = await api('/api/media');
+      if (!wantActivity() || generation !== activityGeneration) return;
+      if (r.status === 401) return unpaired();
+      if (r.status === 429) return;
+      if (!r.ok) { activityUnavailable('Activity disabled or unavailable.'); return; }
+      const d = await r.json();
+      if (!wantActivity() || generation !== activityGeneration) return;
+      const n = d.now;
+      show('media-title', n ? n.title || n.player : 'No active player');
+      show('media-detail', n ? [n.artist,n.player,n.status].filter(Boolean).join(' · ') : 'Open a player that supports MPRIS. Install playerctl if missing.');
+      mediaButtons.forEach(b => b.disabled = !d.can_control);
+      $('spectrum-toggle').disabled = false;
+      setStatus('Secure LAN','up');
+    } catch { if (wantActivity()) { activityUnavailable('Connection unavailable.'); setStatus('Reconnecting','down'); } }
+    finally { mediaBusy = false; }
+  }
+  async function productivity(force = false) {
+    if (!wantActivity() || statsBusy || (!force && Date.now()<nextStats)) return;
+    statsBusy = true; nextStats = Date.now()+30000;
+    const generation = activityGeneration;
+    try {
+      const r = await api('/api/activity');
+      if (!wantActivity() || generation !== activityGeneration) return;
+      if (r.status === 401) return unpaired();
+      if (r.status === 429) return;
+      if (!r.ok) { show('activity-hint','Activity disabled or unavailable.'); return; }
+      const d = await r.json();
+      if (!wantActivity() || generation !== activityGeneration) return;
+      show('today-screen', d.screen ? duration(d.screen.seconds) : '—');
+      show('screen-detail', d.screen ? 'Tracked active time' : 'Noctalia data unavailable');
+      show('today-streak', d.github && !d.github.stale ? (d.github.at_least ? '≥ ' : '') + d.github.days + 'd' : '—');
+      show('streak-detail', d.github ? (d.github.stale ? 'Stale · ' : 'Cached · ') + d.github.as_of : 'MAGELLAN cache unavailable');
+      const apps=$('activity-apps'); apps.replaceChildren();
+      for (const app of d.screen?.apps || []) {
+        const row=document.createElement('p'); row.textContent=app.name+' · '+duration(app.seconds); apps.appendChild(row);
+      }
+      show('activity-hint', d.date ? 'Desktop date · '+d.date : 'Desktop date unavailable');
+    } catch { if (wantActivity()) show('activity-hint','Connection unavailable.'); }
+    finally { statsBusy = false; }
+  }
+  mediaButtons.forEach(b => b.addEventListener('click', async () => {
+    if (b.disabled || mediaActionBusy || !wantActivity()) return;
+    mediaActionBusy=true;
+    try {
+      const r=await api('/api/media/action',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:b.dataset.media})});
+      if (r.status===401) return unpaired();
+      show('media-detail',r.ok?'Action requested.':'Player unavailable or action denied.');
+      nextMedia=0;
+    } catch {show('media-detail','Connection unavailable.');}
+    finally {mediaActionBusy=false;}
+  }));
+  $('spectrum-toggle').addEventListener('click', () => {
+    if (!wantActivity() || $('spectrum-toggle').disabled) return;
+    if (spectrum) { stopSpectrum(); return; }
+    const ws = new WebSocket('wss://'+location.host+'/api/spectrum');
+    spectrum=ws; show('spectrum-toggle','Stop spectrum'); show('spectrum-hint','Connecting…');
+    const ping=()=>{if(spectrum===ws && wantActivity() && ws.readyState===WebSocket.OPEN)ws.send('spectrum');};
+    ws.onopen=()=>{if(spectrum!==ws)return;ping();heartbeat=setInterval(ping,2500);};
+    ws.onmessage=e=>{
+      if (spectrum!==ws || !wantActivity()) return;
+      try {
+        const d=JSON.parse(e.data);
+        if (d.error) {stopSpectrum(d.error);return;}
+        if (!Array.isArray(d.bars)||d.bars.length!==16) {stopSpectrum('Invalid spectrum frame');return;}
+        bars.forEach((b,i)=>{const n=fraction(d.bars[i]);b.style.height=(5+n*.65)+'px';b.style.opacity=String(.3+n*.007);});
+        show('spectrum-hint','Live · 10 FPS');
+      } catch {stopSpectrum('Spectrum unavailable');}
+    };
+    ws.onclose=()=>{if(spectrum===ws)stopSpectrum('Spectrum stopped · tap to retry');};
+    ws.onerror=()=>{if(spectrum===ws)stopSpectrum('Spectrum unavailable · tap to retry');};
+  });
   async function refresh() {
-    if (!active()) { stopSocket(); return; }
+    if (!active()) { stopSocket(); stopSpectrum(); activityGeneration++; return; }
     if (!paired && $('auth').hidden) { if (await checkSession()) return refresh(); if ($('auth').hidden) schedule(); return; }
     if (wantSocket()) startSocket();
-    else { stopSocket(); if (paired && activePage === 'desktop') desktop(); }
+    else { stopSocket(); if (paired && activePage === 'desktop') desktop(); if (wantActivity()) {media();productivity();} }
   }
   function nav(page) {
     if (!$(`page-${page}`)) return;
+    if (activePage !== page) { activityGeneration++; stopSpectrum(); nextMedia=0; nextStats=0; }
     activePage = page;
     for (const el of document.querySelectorAll('.page')) {
       el.classList.toggle('selected', el.id === `page-${page}`);
@@ -306,9 +409,9 @@
     else if ($('auth').hidden) schedule();
   }
   clock(); setInterval(clock, 1000);
-  setInterval(() => { if (active()) { poll(); desktop(); } },2500);
+  setInterval(() => { if (active()) { poll(); desktop(); media(); productivity(); } },2500);
   document.addEventListener('visibilitychange', refresh);
-  window.addEventListener('pagehide', stopSocket);
+  window.addEventListener('pagehide', () => {stopSocket(); stopSpectrum(); activityGeneration++;});
   window.addEventListener('pageshow', refresh);
   boot();
   let installPrompt = null;

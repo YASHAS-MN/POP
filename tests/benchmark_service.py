@@ -9,6 +9,16 @@ def pidof(name):
 def poppid():
     p=subprocess.run(["systemctl","--user","show","pop.service","-p","MainPID","--value"],capture_output=True,text=True)
     return int(p.stdout.strip() or 0)
+def capture_pids(pop):
+    if not pop:return []
+    try:
+        children=(pathlib.Path("/proc")/str(pop)/"task"/str(pop)/"children").read_text().split()
+        return [int(pid) for pid in children if (pathlib.Path("/proc")/pid/"comm").read_text().strip()=="cava"]
+    except OSError:return []
+def waited_cpu(pid):
+    if not pid:return 0
+    stat=(pathlib.Path("/proc")/str(pid)/"stat").read_text().rsplit(")",1)[1].split()
+    return (int(stat[13])+int(stat[14]))/os.sysconf("SC_CLK_TCK")
 def read(pid):
     try:return snapshot(pid)
     except (OSError,ValueError,KeyError):
@@ -28,8 +38,8 @@ def main():
     pop=poppid()
     if a.mode=="baseline" and pop:p.error("stop POP first")
     if a.mode!="baseline" and not pop:p.error("start POP first")
-    groups={"pop":[pop] if pop else [],"avahi":pidof("avahi-daemon"),"resolved":pidof("systemd-resolve")}
-    start=time.monotonic();samples={pid:[] for group in groups.values() for pid in group}
+    groups={"pop":[pop] if pop else [],"avahi":pidof("avahi-daemon"),"resolved":pidof("systemd-resolve"),"pop_cava":capture_pids(pop)}
+    child_cpu_start=waited_cpu(pop);start=time.monotonic();samples={pid:[] for group in groups.values() for pid in group}
     while True:
         now=time.monotonic()
         for pid,rows in samples.items():
@@ -39,7 +49,8 @@ def main():
         time.sleep(min(1,a.seconds-(now-start)))
     elapsed=time.monotonic()-start
     if poppid()!=pop:raise SystemExit("POP restarted during sample; rerun")
-    result={"mode":a.mode,"seconds":elapsed,"groups":{}}
+    if groups["pop_cava"]!=capture_pids(pop):raise SystemExit("POP spectrum changed during sample; rerun with capture stable")
+    result={"mode":a.mode,"seconds":elapsed,"pop_waited_child_cpu_one_core_pct":100*(waited_cpu(pop)-child_cpu_start)/elapsed,"groups":{}}
     for name,pids in groups.items():
         rows=[];unreadable=0
         for pid in pids:

@@ -101,9 +101,12 @@
           <div class="command-grid" id="power-controls"><button data-power="suspend" disabled>Suspend</button><button data-power="restart" disabled>Restart</button><button data-power="shutdown" disabled>Shutdown</button></div></div>
       </section>
 
-      <section id="page-activity" class="page activity" aria-label="Media and productivity roadmap" hidden>
-        <div class="panel road-panel"><div class="section-eyebrow">MUSIC / MPRIS + CAVA</div><div class="sound-bars" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div><strong class="planned-title">Media controls, on demand</strong><p class="hint">No audio process is started by this prototype. Spectrum rendering and MPRIS are planned modules.</p></div>
-        <div class="panel road-panel"><div class="section-eyebrow">PRODUCTIVITY / OPTIONAL</div><div class="activity-grid"><div><small>SCREEN TIME</small><strong>Planned</strong><span>Read existing Noctalia data</span></div><div><small>GITHUB STREAK</small><strong>Planned</strong><span>Read cached contributions</span></div></div><p class="hint">POP will reuse existing MAGELLAN information, not run duplicate trackers.</p></div>
+      <section id="page-activity" class="page activity" aria-label="Media and productivity" hidden>
+        <div class="panel road-panel"><div class="section-eyebrow">MUSIC / MPRIS + CAVA</div><div class="sound-bars" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div>
+          <strong class="planned-title" id="media-title">No active player</strong><p class="hint" id="media-detail">Waiting for desktop media.</p>
+          <div class="command-grid media-controls"><button data-media="previous" disabled>◀ Previous</button><button data-media="play-pause" disabled>Play / pause</button><button data-media="next" disabled>Next ▶</button></div>
+          <button id="spectrum-toggle" class="small-control" disabled>Start spectrum</button><p class="hint" id="spectrum-hint">Off · starts only on request</p></div>
+        <div class="panel road-panel"><div class="section-eyebrow">PRODUCTIVITY / TODAY</div><div class="activity-grid"><div><small>SCREEN TIME</small><strong id="today-screen">—</strong><span id="screen-detail">Noctalia</span></div><div><small>GITHUB STREAK</small><strong id="today-streak">—</strong><span id="streak-detail">MAGELLAN cache</span></div></div><div id="activity-apps"></div><p class="hint" id="activity-hint">Reads existing local trackers.</p></div>
       </section>
     </main>
 

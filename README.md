@@ -2,13 +2,20 @@
 
 Lightweight LAN companion for Hyprland. Landscape Android browser, native Linux daemon. Separate from MAGELLAN. PhoneBox is not modified.
 
-## v0.3 (development candidate)
+## v0.4 (development candidate)
+
+Activity tab: on-demand MPRIS playback status and controls (playerctl),
+optional 16-band CAVA output spectrum, Noctalia screen time and cached
+MAGELLAN GitHub streak. No new always-running background processes.
+Existing single-phone pairing and desktop controls are unchanged.
+See [validation and benchmarking](docs/ACTIVITY.md).
+
+## v0.3 (historical development candidate)
 
 Desktop controls, phone Shortcut Atlas, fixed local launchers, opt-in
 confirmed power controls and connectivity/PWA diagnostics. See
 [upgrade, local validation and benchmark instructions](docs/DESKTOP.md).
-Existing v0.2.1 CA and paired session remain. Media and Activity features
-are still deferred. No MAGELLAN or PhoneBox changes.
+Existing v0.2.1 CA and paired session remain. No MAGELLAN or PhoneBox changes.
 
 ## v0.2.1 (development candidate)
 
