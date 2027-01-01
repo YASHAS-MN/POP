@@ -191,7 +191,7 @@
     busy = true;
     try {
       const r = await api('/api/pair',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ticket:value})});
-      if (!r.ok) { unpaired('Pairing ticket expired or already used. Restart POP with --pair.'); return; }
+      if (!r.ok) { unpaired('Pairing ticket expired or already used. Request a fresh QR on the PC.'); return; }
       paired = true; $('token-input').value = ''; $('auth').hidden = true;
       show('auth-error',''); setStatus('Connecting'); refresh();
     } catch { show('auth-error','Cannot reach POP over trusted HTTPS.'); }
@@ -236,4 +236,5 @@
   window.addEventListener('pagehide', stopSocket);
   window.addEventListener('pageshow', refresh);
   boot();
+  if (location.protocol === "https:" && "serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
 })();

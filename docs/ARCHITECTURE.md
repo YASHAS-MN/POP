@@ -40,3 +40,16 @@ Not a hardened internet service. Local-user compromise, stolen trusted phone, CA
 ## Validation and limitations
 
 Existing C baseline is preserved in Git history and src/ untouched; build-c.sh builds it. New JS expects TLS so use old commit for complete C/browser pairing. Static checks and CA generation verified in authoring environment; Rust compiler absent there. [GitHub CI run 53105638625](https://github.com/YASHAS-MN/POP/actions/runs/53105638625) passed the release build, auth unit test, and HTTPS/WSS/persistence/revocation/mock Hyprland tests. CI reported a Rustls builder deprecation warning, not a build failure. Cargo.lock is generated on the first owner build; commit it after verification. Actual Android trust, reconnect across Wi-Fi loss, real Hyprland IPC and dGPU sleep must be checked on owner machine. See BENCHMARKS.md. Do not claim full feature parity or measured v0.2 overhead until validated.
+
+## v0.2.1 managed connectivity
+
+See [CONNECTIVITY.md](CONNECTIVITY.md). Manual IPv4 mode remains. Managed
+mode uses one IPv4 listener and checks local destination/peer subnet against
+the explicitly selected interface on each accept (getifaddrs; no timer).
+Hostname TLS reuses the existing CA; the actual Avahi name is obtained during
+installation. A DNS-only leaf is valid without an address; new addresses work
+for the stable hostname without restart. IP fallback is refreshed on demand.
+Strict same-origin Host/Origin checks apply to both explicit hosts. Systemd
+starts and monitors one process. Local SIGUSR1 issues a private expiring ticket;
+no token in journal. PWA caches only public static assets. Host-only cookies
+remain origin-isolated. No POP discovery daemon or new dependencies in Rust.

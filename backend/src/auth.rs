@@ -51,9 +51,12 @@ impl Auth {
             }
         }
         let ticket=if force_pair||a.session.is_none(){
-            let t=random_token()?;a.ticket=Some((digest(&t),Instant::now()+Duration::from_secs(PAIR_SECONDS)));Some(t)
+            Some(a.issue_ticket()?)
         }else{None};
         Ok((a,ticket))
+    }
+    pub fn issue_ticket(&mut self)->io::Result<String>{
+        let t=random_token()?;self.ticket=Some((digest(&t),Instant::now()+Duration::from_secs(PAIR_SECONDS)));Ok(t)
     }
     pub fn authorized(&self,token:&str)->bool {
         valid(token)&&self.session.as_ref().is_some_and(|(h,e)|*e>now()&&eq(h,&digest(token)))

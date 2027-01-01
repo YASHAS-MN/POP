@@ -2,7 +2,14 @@
 
 Lightweight LAN companion for Hyprland. Landscape Android browser, native Linux daemon. Separate from MAGELLAN. PhoneBox is not modified.
 
-## v0.2 (candidate; real-device validation pending)
+## v0.2.1 (development candidate)
+
+Automatic user service, existing Avahi LAN hostname, same-CA TLS, local
+on-demand QR, installable PWA and DHCP recovery on the configured interface.
+No GUI redesign, no extra discovery service, no new remote controls.
+See [installation, fallback, rollback and benchmark instructions](docs/CONNECTIVITY.md).
+
+## v0.2 (owner-validated pairing and reconnection)
 
 Rust + single-threaded Tokio + Axum, TLS via Rustls/ring. The original interface and CSS remain; telemetry now uses authenticated WebSockets, with reconnect and no background server polling. One remembered phone, expiring QR pairing, live workspaces and opt-in switching (1–10). Media, power, quick launch and window switching remain disabled. No autostart, root, shell commands from the phone, internet exposure or system modifications.
 
@@ -15,7 +22,7 @@ cargo test --manifest-path backend/Cargo.toml --locked
 python3 tests/v02.py
 ```
 
-Current stable Rust recommended (owner has 1.93.1). First build generates Cargo.lock if absent and downloads dependencies; subsequent builds use --locked. Keep the generated lockfile. The authoring container lacked Rust, but the Rust release build, unit test and end-to-end TLS/WSS/mock IPC tests passed in [GitHub CI](https://github.com/YASHAS-MN/POP/actions/runs/53105638625). Real phone validation remains required. The legacy C source is unchanged and can still be built with `bash build-c.sh`; the complete v0.1 front/back-end is at commit `0a5e5543bb157a24ab3725ba360571b0cb1c5796`. The original C smoke test still runs with `bash tests/smoke.sh`.
+Current stable Rust recommended (owner has 1.93.1). First build generates Cargo.lock if absent and downloads dependencies; subsequent builds use --locked. Keep the generated lockfile. The authoring container lacked Rust, but the Rust release build, unit test and end-to-end TLS/WSS/mock IPC tests passed in [GitHub CI](https://github.com/YASHAS-MN/POP/actions/runs/53105638625). Owner subsequently validated CA trust, pairing, browser/backend restarts and Wi-Fi reconnection. The legacy C source is unchanged and can still be built with `bash build-c.sh`; the complete v0.1 front/back-end is at commit `0a5e5543bb157a24ab3725ba360571b0cb1c5796`. The original C smoke test still runs with `bash tests/smoke.sh`.
 
 ## Pair your phone
 
@@ -44,7 +51,7 @@ Only workspace numbers 1–10 are exposed. No power actions, command strings, wi
 
 ## Resource engineering
 
-Measured **v0.1 Rust prototype** on owner's laptop: 1.221 MiB idle PSS, 1.291 MiB active HTTP, 1.368 MiB active WS (two 30s rounds, 2.5s request interval, no TLS). C active 0.171 MiB. These are not v0.2 measurements.
+Measured **v0.1 Rust prototype** on owner's laptop: 1.221 MiB idle PSS, 1.291 MiB active HTTP, 1.368 MiB active WS (two 30s rounds, 2.5s request interval, no TLS). C active 0.171 MiB. The owner measured v0.2 idle 2.476 MiB and active WSS 2.680 MiB PSS; see CONNECTIVITY.md for v0.2.1 validation.
 
 ```sh
 python3 tests/benchmark_v02.py --seconds 60 --rounds 2

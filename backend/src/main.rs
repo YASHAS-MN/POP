@@ -1,6 +1,7 @@
 mod auth;
 mod hypr;
 mod metrics;
+mod lan;
 use axum::{body::{Body,to_bytes},extract::{Request,State,WebSocketUpgrade,ws::{Message,WebSocket}},http::{HeaderMap,HeaderValue,Method,StatusCode},response::Response,routing::get,Router};
 use hyper::server::conn::http1;
 use hyper_util::{rt::{TokioIo,TokioTimer},service::TowerToHyperService};
@@ -12,7 +13,7 @@ use auth::{Auth,COOKIE,SESSION_SECONDS};
 
 const CSP:&str="default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
 struct App {
-    web:PathBuf, host:String, origin:String, auth:Mutex<Auth>, metrics:Mutex<metrics::Metrics>,
+    web:PathBuf, hosts:Vec<String>, managed:Option<PathBuf>, auth:Mutex<Auth>, metrics:Mutex<metrics::Metrics>,
     ws_slots:Arc<Semaphore>, controls:bool,
     last_sample:Mutex<Option<(Instant,String)>>,
     last_switch:Mutex<Option<Instant>>,
@@ -30,8 +31,8 @@ fn response(status:StatusCode,mime:&'static str,body:impl Into<Body>)->Response{
 fn plain(status:StatusCode,msg:&'static str)->Response{response(status,"text/plain; charset=utf-8",msg)}
 fn js(status:StatusCode,v:Value)->Response{response(status,"application/json; charset=utf-8",v.to_string())}
 fn deny()->Response{plain(StatusCode::UNAUTHORIZED,"Pairing required")}
-fn host_ok(app:&App,h:&HeaderMap)->bool{h.get("host").and_then(|v|v.to_str().ok())==Some(app.host.as_str())}
-fn origin_ok(app:&App,h:&HeaderMap)->bool{h.get("origin").and_then(|v|v.to_str().ok())==Some(app.origin.as_str())}
+fn host_ok(app:&App,h:&HeaderMap)->bool{h.get_all("host").iter().count()==1 && h.get("host").and_then(|v|v.to_str().ok()).is_some_and(|v|app.hosts.iter().any(|x|x==v))}
+fn origin_ok(app:&App,h:&HeaderMap)->bool{host_ok(app,h) && h.get_all("origin").iter().count()==1 && h.get("origin").and_then(|v|v.to_str().ok()).zip(h.get("host").and_then(|v|v.to_str().ok())).is_some_and(|(o,host)|o.strip_prefix("https://")==Some(host))}
 fn cookie(h:&HeaderMap)->Option<String>{
     let mut found=None;
     for v in h.get_all("cookie").iter() {
@@ -88,7 +89,11 @@ async fn http(State(app):State<Shared>,req:Request)->Response{
             "/index.html"=>return static_file(&app,"index.html","text/html; charset=utf-8"),
             "/app.css"=>return static_file(&app,"app.css","text/css; charset=utf-8"),
             "/app.js"=>return static_file(&app,"app.js","application/javascript; charset=utf-8"),
-            "/health"=>return plain(StatusCode::OK,"POP 0.2 TLS ready\n"),
+            "/manifest.webmanifest"=>return static_file(&app,"manifest.webmanifest","application/manifest+json"),
+            "/sw.js"=>return static_file(&app,"sw.js","application/javascript; charset=utf-8"),
+            "/icon-192.png"=>return static_file(&app,"icon-192.png","image/png"),
+            "/icon-512.png"=>return static_file(&app,"icon-512.png","image/png"),
+            "/health"=>return plain(StatusCode::OK,"POP 0.2.1 TLS ready\n"),
             "/api/session"=>return if authorized(&app,req.headers()){js(StatusCode::OK,json!({"paired":true}))}else{deny()},
             "/api/metrics"=>return if authorized(&app,req.headers()){response(StatusCode::OK,"application/json; charset=utf-8",sample(&app))}else{deny()},
             "/api/desktop"=>{
@@ -106,7 +111,7 @@ async fn http(State(app):State<Shared>,req:Request)->Response{
             let v=match body(req).await{Ok(v)=>v,Err(r)=>return r};
             let Some(ticket)=v.get("ticket").and_then(Value::as_str) else{return plain(StatusCode::BAD_REQUEST,"Missing ticket")};
             match app.auth.lock().expect("auth lock").pair(ticket){
-                Ok(Some(t))=>with_cookie(js(StatusCode::OK,json!({"paired":true})),&t,SESSION_SECONDS),
+                Ok(Some(t))=>{if let Some(p)=&app.managed{let _=std::fs::remove_file(p);}with_cookie(js(StatusCode::OK,json!({"paired":true})),&t,SESSION_SECONDS)},
                 Ok(None)=>deny(),Err(_)=>plain(StatusCode::INTERNAL_SERVER_ERROR,"Could not save pairing")
             }
         }
@@ -152,12 +157,15 @@ async fn session(mut s:WebSocket,app:Shared,token:String,_slot:OwnedSemaphorePer
         }
     }
 }
-struct Config{ip:Ipv4Addr,port:u16,web:PathBuf,state:PathBuf,pair:bool,revoke:bool,controls:bool}
+struct Config{ip:Ipv4Addr,port:u16,web:PathBuf,state:PathBuf,pair:bool,revoke:bool,controls:bool,hostname:Option<String>,interface:Option<String>,managed:bool}
 fn config()->Result<Config,Box<dyn std::error::Error>>{
     let state=std::env::var_os("XDG_STATE_HOME").map(PathBuf::from).or_else(||std::env::var_os("HOME").map(|h|PathBuf::from(h).join(".local/state"))).ok_or("HOME unavailable")?.join("pop");
-    let mut c=Config{ip:Ipv4Addr::LOCALHOST,port:8733,web:"web".into(),state,pair:false,revoke:false,controls:false};
+    let mut c=Config{ip:Ipv4Addr::LOCALHOST,port:8733,web:"web".into(),state,pair:false,revoke:false,controls:false,hostname:None,interface:None,managed:false};
     let mut a=std::env::args().skip(1);
     while let Some(k)=a.next(){match k.as_str(){
+        "--hostname"=>c.hostname=Some(a.next().ok_or("missing hostname")?),
+        "--lan-interface"=>c.interface=Some(a.next().ok_or("missing interface")?),
+        "--managed"=>c.managed=true,
         "--pair"=>c.pair=true,"--revoke"=>c.revoke=true,"--enable-workspace-switch"=>c.controls=true,
         "--bind"=>c.ip=a.next().ok_or("missing IP")?.parse()?,
         "--port"=>c.port=a.next().ok_or("missing port")?.parse()?,
@@ -165,7 +173,10 @@ fn config()->Result<Config,Box<dyn std::error::Error>>{
         "--state-dir"=>c.state=a.next().ok_or("missing state path")?.into(),
         _=>return Err(format!("Unknown option {k}").into())
     }}
-    if c.ip.is_unspecified()||c.ip.is_multicast()||c.port<1024{return Err("Use a specific LAN IPv4 address and port >=1024".into())}
+    if c.hostname.as_ref().is_some_and(|h|!lan::valid_hostname(h)) ||
+       c.interface.as_ref().is_some_and(|i|!lan::valid_interface(i)) ||
+       (c.interface.is_some() && c.hostname.is_none()) ||
+       (c.ip.is_unspecified() && c.interface.is_none()) ||c.ip.is_multicast()||c.port<1024{return Err("Use a specific LAN IPv4 address and port >=1024".into())}
     Ok(c)
 }
 fn tls(state:&Path)->Result<TlsAcceptor,Box<dyn std::error::Error>>{
@@ -184,18 +195,46 @@ fn qr(url:&str){
         Err(_)=>eprintln!("qrencode unavailable; install it or open the complete URL.")
     }
 }
+fn publish_pair(origin:&str,ticket:&str,managed:Option<&Path>)->std::io::Result<()>{
+    let url=format!("{origin}/#{ticket}");
+    if let Some(p)=managed{
+        let tmp=p.with_file_name(format!(".pair-{}",auth::random_token()?));
+        let result=(||{
+            let mut f=OpenOptions::new().write(true).create_new(true).mode(0o600).open(&tmp)?;
+            writeln!(f,"{url}")?;
+            std::fs::rename(&tmp,p)
+        })();
+        if result.is_err(){let _=std::fs::remove_file(&tmp);}
+        result?;
+        println!("Pairing ticket ready; retrieve it locally (expires in 5 minutes).");
+    }else{qr(&url)}
+    Ok(())
+}
 #[tokio::main(flavor="current_thread")]
 async fn main()->Result<(),Box<dyn std::error::Error>>{
     if unsafe{libc::geteuid()}==0{return Err("Run POP as your normal desktop user, not root".into())}
     let c=config()?;
     let (auth,ticket)=Auth::open(&c.state,c.pair,c.revoke)?;
     let acceptor=tls(&c.state)?;
-    let listener=TcpListener::bind((c.ip,c.port)).await?;
-    let host=format!("{}:{}",c.ip,c.port);let origin=format!("https://{host}");
-    println!("POP v0.2 | single-threaded TLS | {origin}/");
-    if let Some(t)=ticket{qr(&format!("{origin}/#{t}"))}else{println!("Paired device remembered. Restart with --pair to issue a fresh link.")}
-    let app=Arc::new(App{web:c.web,host,origin,auth:Mutex::new(auth),metrics:Mutex::new(metrics::Metrics::new()),ws_slots:Arc::new(Semaphore::new(4)),controls:c.controls,last_sample:Mutex::new(None),last_switch:Mutex::new(None),last_desktop:Mutex::new(None)});
-    let router=Router::new().route("/api/ws",get(websocket)).fallback(http).with_state(app);
+    let bind=if c.interface.is_some(){Ipv4Addr::UNSPECIFIED}else{c.ip};
+    let listener=TcpListener::bind((bind,c.port)).await?;
+    let mut hosts=Vec::new();
+    if let Some(h)=&c.hostname{hosts.push(format!("{h}:{}",c.port));}
+    if !c.ip.is_unspecified(){hosts.push(format!("{}:{}",c.ip,c.port));}
+    let origin=format!("https://{}",hosts[0]);
+    let managed=c.managed.then(||c.state.join("pair-url"));
+    if let Some(p)=&managed{let _=std::fs::remove_file(p);}
+    let mut pair_signal=tokio::signal::unix::signal(tokio::signal::unix::SignalKind::user_defined1())?;
+    println!("POP v0.2.1 | single-threaded TLS | {origin}/");
+    if let Some(t)=ticket{publish_pair(&origin,&t,managed.as_deref())?}else{println!("Paired device remembered. Use the local pairing command for a fresh link.")}
+    if c.managed{
+        let p=c.state.join("managed-ready");
+        let _=std::fs::remove_file(&p);
+        let mut ready=OpenOptions::new().write(true).create_new(true).mode(0o600).open(p)?;
+        writeln!(ready,"{}",std::process::id())?;
+    }
+    let app=Arc::new(App{web:c.web,hosts,managed:managed.clone(),auth:Mutex::new(auth),metrics:Mutex::new(metrics::Metrics::new()),ws_slots:Arc::new(Semaphore::new(4)),controls:c.controls,last_sample:Mutex::new(None),last_switch:Mutex::new(None),last_desktop:Mutex::new(None)});
+    let router=Router::new().route("/api/ws",get(websocket)).fallback(http).with_state(app.clone());
     let connections=Arc::new(Semaphore::new(16));
     let mut terminate=tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
     let interrupt=tokio::signal::ctrl_c();tokio::pin!(interrupt);
@@ -203,8 +242,15 @@ async fn main()->Result<(),Box<dyn std::error::Error>>{
         tokio::select!{
             _=&mut interrupt=>break,
             _=terminate.recv()=>break,
+            _=pair_signal.recv()=>{
+                let t=app.auth.lock().expect("auth lock").issue_ticket()?;
+                publish_pair(&origin,&t,managed.as_deref())?;
+            },
             incoming=listener.accept()=>{
-                let (stream,_)=incoming?;
+                let (stream,peer)=incoming?;
+                if let Some(iface)=&c.interface{
+                    if !lan::allowed(iface,stream.local_addr()?,peer){continue}
+                }
                 let Ok(slot)=connections.clone().try_acquire_owned()else{continue};
                 let acceptor=acceptor.clone();let service=router.clone();
                 tokio::spawn(async move{
