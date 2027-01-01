@@ -7,5 +7,5 @@
 - Development order: make a small change, local build, smoke test, benchmark, document caveats, then commit/push only when requested or clearly authorized.
 - Security: never enable unauthenticated or plaintext remote system controls. No shell interpretation of client inputs, no root. Keep tokens private. Do not commit measurements that contain private hostnames/IPs.
 - No background busy polling, no NVIDIA wakeup, no unnecessary network connections, no bundled native binaries.
-- Prefer C + POSIX, small static HTML/CSS/JS, fixed API paths, minimal libraries.
+- Primary backend Rust + single-thread Tokio + Axum (chosen by laptop benchmark); retain C baseline in Git history. Small static HTML/CSS/JS, fixed API paths, minimal libraries.
 - Update README and docs/ARCHITECTURE.md with features and honest measurements whenever architecture changes.

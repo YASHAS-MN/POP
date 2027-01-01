@@ -1,79 +1,138 @@
 # POP — PC Over Phone
 
-**Lightweight, LAN-native companion for a Hyprland desktop. Landscape phone display only.**
+Lightweight LAN companion for Hyprland. Landscape Android browser, native Linux daemon. Separate from MAGELLAN. PhoneBox is not modified.
 
-POP is intentionally a separate repository from MAGELLAN. The goal is to replace the small subset of PhoneBox the owner uses, with the least possible desktop overhead. First milestone: **read-only telemetry + interactive landscape dashboard**. Nothing starts on boot, and PhoneBox remains installed.
+## Android 1.0 release candidate
 
-## What works today (v0.1)
+A separate, dependency-light Kotlin Android wrapper loads the existing POP
+interface over trusted LAN HTTPS. Native landscape, immersive system bars,
+display cutout protection and screen keep-awake; no Android background
+service. The app has one network permission, no native JS bridge, and never
+bypasses a TLS error. Back opens the server-address sheet (or dismisses the
+power menu). The previously installed POP user CA is supported. Each app
+needs a new one-time pairing because WebView and browser cookies are separate.
+See [Android setup, security and test APK instructions](docs/ANDROID.md).
 
-- Single Linux C executable, no third-party server/runtime dependencies; built with GCC and libc/libm.
-- Static HTML/CSS/JS served to an existing Android browser. No installed phone app or server-side UI process.
-- Landscape-only UI, four tabs (Overview, Vitals, Desktop, Activity), fullscreen option and minimal compass animation.
-- Live CPU load and sensor temperature, memory, swap, AMD iGPU load, NVIDIA runtime suspend state (without invoking `nvidia-smi`), battery, AC, network throughput, disk throughput, storage and uptime. Unsupported sensors explicitly display `N/A`.
-- CPU, network and disk counters are **sampled only when a connected phone requests telemetry**. Browser stops polling while hidden or on non-monitoring pages. 2.5-second visible refresh; zero periodic desktop polling when disconnected.
-- Cryptographically random 256-bit per-process token (from `getrandom`), required in `X-POP-Token` for telemetry. The token is delivered as a URL fragment, not part of HTTP URL requests. It remains valid only while this server process runs.
-- **No remote control endpoints.** Desktop, media, Shortcut Atlas, GitHub and screen-time modules are clearly labelled *planned*. The phone interface does not pretend they work.
+## v0.5 (development candidate)
 
-## Install on the owner's Linux Mint / Hyprland PC
+New phone interface: five pages on pure black in neon purple, one swipe apart.
 
-Use this as a stand-alone directory at:
+| Page | What it shows |
+| --- | --- |
+| Home | MAGELLAN logo, time, date, CPU, memory, graphics, battery, screen time, lock and power menu |
+| Workspaces | Workspaces 1-10, open applications, quick launch |
+| Today | Screen time by application, GitHub streak and the last 13 weeks |
+| Performance | CPU and RAM; tap one to see usage by application |
+| Music | Player, sound bars and timed lyrics when the song has them |
+
+Swipe to change page. The layout distributes spare landscape space and respects
+display cutouts. Tap the clock for fullscreen (the Android browser decides
+whether system bars can be hidden; the installed PWA already requests fullscreen).
+Tap the sound bars to start or stop them. The compact power icon opens a blurred
+Shutdown/Reboot menu. Choose an action and tap it again to confirm within five
+seconds; a fast double tap cannot confirm. Power actions require the local
+`power` control mode. Suspend remains API-only.
+
+**Lyrics use the internet.** When the music page is open, POP sends the title
+and artist of the current song to [LRCLIB](https://lrclib.net), once per song,
+using the local `curl`. Nothing else in POP contacts the internet. Without
+`curl` or a connection the player simply stays in the centre.
+
+Details and measurements: [architecture](docs/ARCHITECTURE.md#v05-phone-interface-and-app-usage).
+
+## v0.4 (historical development candidate)
+
+Activity tab: on-demand MPRIS playback status and controls (playerctl),
+optional 16-band CAVA output spectrum, Noctalia screen time and cached
+MAGELLAN GitHub streak. No new always-running background processes.
+Existing single-phone pairing and desktop controls are unchanged.
+See [validation and benchmarking](docs/ACTIVITY.md).
+
+## v0.3 (historical development candidate)
+
+Desktop controls, phone Shortcut Atlas, fixed local launchers, opt-in
+confirmed power controls and connectivity/PWA diagnostics. See
+[upgrade, local validation and benchmark instructions](docs/DESKTOP.md).
+Existing v0.2.1 CA and paired session remain. No MAGELLAN or PhoneBox changes.
+
+## v0.2.1 (development candidate)
+
+Automatic user service, existing Avahi LAN hostname, same-CA TLS, local
+on-demand QR, installable PWA and DHCP recovery on the configured interface.
+No GUI redesign, no extra discovery service, no new remote controls.
+See [installation, fallback, rollback and benchmark instructions](docs/CONNECTIVITY.md).
+
+## v0.2 (owner-validated pairing and reconnection)
+
+Rust + single-threaded Tokio + Axum, TLS via Rustls/ring. The original interface and CSS remain; telemetry now uses authenticated WebSockets, with reconnect and no background server polling. One remembered phone, expiring QR pairing, live workspaces and opt-in switching (1–10). Media, power, quick launch and window switching remain disabled. No autostart, root, shell commands from the phone, internet exposure or system modifications.
+
+## Build
+
+### Preferred for owner testing: prebuilt CI binary
+
+Successful pushes to POP development branches publish the tested Linux x86_64
+release executable as a commit-specific GitHub Actions artifact (30-day
+retention). No runtime change or updater daemon. In the matching clean
+worktree:
 
 ```sh
-/home/magellan/Garage/prototypes/POP
+# Once, if gh is not already installed/authenticated:
+sudo apt install gh
+gh auth login
+# For each new tested revision:
+bash build.sh --ci
 ```
+
+This downloads rather than compiles; use the existing service install/rollback
+procedure after fetching. No certificate, pairing or live service is changed by
+the downloader. See [prebuilt workflow](docs/PREBUILT.md).
+
+### Source build (development/fallback)
 
 ```sh
-mkdir -p ~/Garage/prototypes
-cd ~/Garage/prototypes
-git clone https://github.com/YASHAS-MN/POP.git
-cd POP
-./build.sh
-./build/pop --bind 0.0.0.0 --web ./web
+sudo apt install --no-install-recommends rustc cargo openssl qrencode
+bash build.sh
+cargo test --manifest-path backend/Cargo.toml --locked
+python3 tests/v02.py
 ```
 
-**LAN is explicitly opt-in** (`--bind 0.0.0.0`). Without that option POP binds to `127.0.0.1` for isolated development. The default port is `8733`, change with `--port 8900` if needed. On your laptop find its LAN IP using `hostname -I` or `ip -4 addr`. On your landscape phone, connected to the same LAN, open:
+Current stable Rust recommended (owner has 1.93.1). First build generates Cargo.lock if absent and downloads dependencies; subsequent builds use --locked. Keep the generated lockfile. The authoring container lacked Rust, but the Rust release build, unit test and end-to-end TLS/WSS/mock IPC tests passed in [GitHub CI](https://github.com/YASHAS-MN/POP/actions/runs/53105638625). Owner subsequently validated CA trust, pairing, browser/backend restarts and Wi-Fi reconnection. The legacy C source is unchanged and can still be built with `bash build-c.sh`; the complete v0.1 front/back-end is at commit `0a5e5543bb157a24ab3725ba360571b0cb1c5796`. The original C smoke test still runs with `bash tests/smoke.sh`.
 
-```text
-http://YOUR_LAPTOP_LAN_IP:8733/#TOKEN_FROM_TERMINAL
+## Pair your phone
+
+1. Find the current LAN IPv4 with `ip -br -4 addr`. Choose the laptop's Wi-Fi/Ethernet LAN address, not loopback (e.g. the address in 192.168.x.x), and stop any old manual POP instance occupying port 8733.
+2. Generate TLS locally: `bash scripts/tls.sh YOUR_LAN_IP`. It creates a private local CA and an IP-bound server certificate in `~/.local/state/pop/tls/` (or XDG_STATE_HOME). No trust store or boot configuration is touched.
+3. Transfer **only ca.crt** to your personal phone over an already trusted path (e.g. USB). Verify the displayed SHA-256 fingerprint. Install it manually as a user CA on Android if you accept the trust implications. The CA private key can issue certificates, so protect it, never share it, and remove the CA from your phone when no longer using POP. Some Android/browser policies do not honor user-added CAs; verify Brave accepts the certificate. **Do not bypass certificate warnings**. If browser trust fails, stop and resolve it before pairing.
+4. Launch in a Hyprland terminal, as a normal user:
+
+```sh
+bash scripts/run.sh YOUR_LAN_IP
 ```
 
-The server prints a 64-digit session token and the URL form to use. Never push tokens to GitHub. The phone stores the token only in the active tab's `sessionStorage`, and removes the URL fragment after reading it. Run `Ctrl+C` to stop the server. Nothing is added to Hyprland startup, systemd or MAGELLAN.
+QR appears automatically for a new pairing and expires within 5 minutes or after use. Scan it on your phone; no token typing. The browser remembers the session via a secure cookie, and can open the same base HTTPS URL after restarts. One paired browser at a time; 30-day expiry. To pair again: stop POP and launch with `--pair`. To invalidate the existing pairing immediately: stop POP and launch with `--revoke`. Never share the QR, private keys or pairing link. Avoid terminal logs that capture pairing credentials.
 
-### Security limitation
+The port is still 8733 by default. If your firewall already permits this port from your trusted local subnet, no change is needed. Never forward the port to the internet or disable the firewall.
 
-**The v0.1 LAN connection is plain HTTP, not encrypted.** Anyone able to capture your LAN traffic may see its telemetry and bearer token. The random token prevents casual unauthenticated browsing but does not protect against network sniffing. Run only on a trusted isolated home LAN; do not forward port `8733`, expose it to the internet, or run it on a hostile/public Wi-Fi. POP explicitly refuses all state-changing HTTP requests. A later remote-control phase must first add authenticated TLS (or an authenticated encrypted transport); a plain HTTP token is not enough for shutdown or launching apps.
+### Optional workspace switching
 
-Phone-browser landscape enforcement is CSS-based (portrait mode shows a rotate prompt). The Fullscreen button requests an orientation lock when the browser supports it; browsers may reject that request. Rotate your phone physically and, if necessary, turn on Android auto-rotate.
+Default is read-only desktop state. After verifying HTTPS, authentication, and the desktop tab, restart with:
+
+```sh
+bash scripts/run.sh YOUR_LAN_IP --enable-workspace-switch
+```
+
+Only workspace numbers 1–10 are exposed. No power actions, command strings, window switching or exec endpoints. Run from the actual Hyprland session; Cinnamon is unsupported. Stop at any time with Ctrl+C. Network IP changes require a fresh IP-bound leaf (script generates one) and new browser pairing for the new origin; the local CA can be reused.
 
 ## Resource engineering
 
-**Hard constraints:** no background metric sampling, no Electron/Python/Node/.NET service, no GPU process, no NVIDIA GPU wakeups, no images/caches served from disk except 3 fixed static files, no audio capture until the media page is built. One accept loop, blocking while idle. Telemetry is calculated on demand and rate calculations use deltas between requests. Networking and filesystem information are read directly from `/proc` and `/sys`. The daemon does not need root.
-
-The browser running on the phone consumes phone resources, *not desktop RAM*. `read-only` is a meaningful v0.1 product boundary: the selected remote-control features remain out of scope until transport security and command restrictions are implemented.
-
-Measure **PSS** (proportional set size) before replacing PhoneBox:
+Measured **v0.1 Rust prototype** on owner's laptop: 1.221 MiB idle PSS, 1.291 MiB active HTTP, 1.368 MiB active WS (two 30s rounds, 2.5s request interval, no TLS). C active 0.171 MiB. The owner measured v0.2 idle 2.476 MiB and active WSS 2.680 MiB PSS; see CONNECTIVITY.md for v0.2.1 validation.
 
 ```sh
-pid=$(pgrep -n -x pop)
-awk '/^Pss:/{print "POP PSS: " $2/1024 " MiB"}' "/proc/$pid/smaps_rollup"
-pidstat -u -r -p "$pid" 1 30
+python3 tests/benchmark_v02.py --seconds 60 --rounds 2
 ```
 
-Compare at idle with phone disconnected, idle while connected, and during active Vitals polling. Baseline from the owner's machine: PhoneBoxAgent roughly **134.85 MiB PSS / 150.19 MiB RSS**, sampled previously. POP's memory and CPU on that machine are **not verified yet**. Initial goals: below 15 MiB PSS and near-zero disconnected CPU.
+This uses temporary isolated loopback TLS state and a mock compositor, no root, no modification to your live pairing/session. Measure again on the actual phone with `pidstat` and PSS. See [architecture](docs/ARCHITECTURE.md) and [benchmark decision](docs/BENCHMARKS.md). Key goals: under 5 MiB normal PSS where practical, 10 MiB budget as features grow. No dGPU wakeups; verify runtime_status without nvidia-smi.
 
-## Design for future phases
+## Rollback
 
-See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Future functionality is limited to the chosen 21 features: clock/date, compass, uptime; CPU/RAM/GPU/battery/network/SSD; Hyprland workspaces, window switching, app launcher, Atlas and desktop; lock, night light and guarded power actions; MPRIS media, on-demand CAVA spectrum, screen time and GitHub streak. **Cinnamon is explicitly unsupported.**
-
-## Build and test
-
-```sh
-./build.sh
-./tests/smoke.sh
-```
-
-Only standard Linux/GCC development tools are required. No build step on the phone. `tests/smoke.sh` checks localhost auth, token requirements, read-only route policy, static resources and valid telemetry JSON. It does not emulate the owner's hardware or Android browser.
-
-## Uninstall / rollback
-
-Terminate POP with `Ctrl+C`. Delete the extracted directory and its `build/` output if no longer needed; no system files were changed. Keep PhoneBox until you personally verify feature parity. POP v0.1 makes **no changes** to the MAGELLAN repository, Noctalia, Hyprland configuration or login/boot assets.
+Ctrl+C stops POP. No services installed. To return to fully working v0.1 with its original GUI, test the historical commit in a separate worktree. Keep PhoneBox until full feature parity. Remove the POP user CA from your phone if abandoning v0.2; its private local data is outside the repo. No modifications to MAGELLAN, Noctalia, system boot or Hyprland configuration.

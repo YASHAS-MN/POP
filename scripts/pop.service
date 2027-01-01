@@ -1,0 +1,15 @@
+[Unit]
+Description=POP secure LAN companion
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+Type=exec
+ExecStart=/bin/bash "%h/.local/share/pop-v021/scripts/service-run.sh"
+Restart=on-failure
+RestartSec=5
+UMask=0077
+NoNewPrivileges=true
+
+[Install]
+WantedBy=default.target
