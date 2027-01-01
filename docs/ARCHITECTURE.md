@@ -61,7 +61,8 @@ One current-thread Tokio runtime, direct Unix IPC, fixed local dispatch
 allowlist, validated live window addresses. Power separately gated with
 one-use action/session-bound expiry challenge and direct systemctl subprocess
 (no privilege escalation, no shell). Fixed app/Noctalia/MAGELLAN launches use
-the compositor's graphical environment. No new background task.
+the compositor's graphical environment. Obsidian uses its desktop entry;
+night light uses Noctalia's native force toggle. No new background task.
 
 ## Build and delivery
 

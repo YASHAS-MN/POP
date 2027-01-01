@@ -81,11 +81,11 @@ pub async fn focus(address:&str)->io::Result<()>{
 pub fn command(id:&str)->Option<&'static str>{Some(match id{
     "terminal"=>"/dispatch exec gnome-terminal",
     "chrome"=>"/dispatch exec google-chrome",
-    "obsidian"=>"/dispatch exec ~/.local/bin/obsidian",
+    "obsidian"=>"/dispatch exec gtk-launch md.obsidian.Obsidian",
     "zed"=>"/dispatch exec zed",
     "files"=>"/dispatch exec nemo",
     "atlas"=>"/dispatch exec ~/.config/magellan-atlas/magellan-atlas",
-    "nightlight"=>"/dispatch exec ~/.local/bin/toggle-nightlight",
+    "nightlight"=>"/dispatch exec noctalia msg nightlight-force-toggle",
     "lock"=>"/dispatch exec noctalia msg session lock",
     _=>return None
 })}
@@ -122,6 +122,8 @@ pub async fn shortcuts()->io::Result<Value>{
     use super::*;
     #[test]fn rejects_injection(){
         assert!(valid_address("0x123ABC"));assert!(!valid_address("0x123;exec x"));
+        assert_eq!(command("obsidian"),Some("/dispatch exec gtk-launch md.obsidian.Obsidian"));
+        assert_eq!(command("nightlight"),Some("/dispatch exec noctalia msg nightlight-force-toggle"));
         assert!(command("terminal").is_some());assert!(command("terminal; x").is_none());
     }
 }

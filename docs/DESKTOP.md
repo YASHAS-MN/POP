@@ -55,13 +55,19 @@ different session storage policies. Actual Android installability not verified.
 - Workspace numbers 1–10: current and occupied information from Hyprland IPC.
 - Open mapped nonhidden windows: class and workspace (not private titles),
   focus by validated hexadecimal address rechecked against live clients.
-- Fixed local launch IDs: GNOME Terminal, Chrome, Obsidian wrapper, Zed, Nemo.
+- Fixed local launch IDs: GNOME Terminal, Chrome, Obsidian desktop entry, Zed, Nemo.
   No arbitrary remote executable/args, no custom GUI launcher configuration yet.
 - PC Atlas runs existing ~/.config/magellan-atlas/magellan-atlas. Phone Atlas
   shows bounded live j/binds list, with modifiers and generic action labels;
   arbitrary exec arguments, paths and user descriptions not exposed.
 - Show Desktop uses named desktop workspace / previous, as existing helper.
-- Night light invokes existing ~/.local/bin/toggle-nightlight.
+- Night light requests Noctalia's native `nightlight-force-toggle` instead of
+  the owner's older Redshift helper. First press forces night light on, second
+  returns to the configured schedule (which may still be on after sunset).
+- Obsidian uses `gtk-launch md.obsidian.Obsidian` to follow the locally installed
+  desktop entry, including the owner's existing X11/Electron launcher override.
+  Both fixes require physical validation; Hyprland's exec acknowledgment alone
+  does not prove that a child command succeeded.
 - Lock uses existing noctalia msg session lock. No unlock action.
 - All fixed dispatch exec command strings come from local code, not phone input.
   Success means compositor accepted request, not proof a child application opened.

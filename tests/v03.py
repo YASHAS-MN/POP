@@ -34,6 +34,8 @@ def run():
             assert "/dispatch focuswindow address:0x999" not in fixture.commands
             for action in ("terminal","chrome","obsidian","zed","files","atlas","nightlight","lock","desktop","desktop"):
                 time.sleep(.8);assert post("/api/action",{"id":action})[0]==200,action
+            assert "/dispatch exec gtk-launch md.obsidian.Obsidian" in fixture.commands
+            assert "/dispatch exec noctalia msg nightlight-force-toggle" in fixture.commands
             assert fixture.commands[-1]=="/dispatch workspace previous"
             status,_,data=get("/api/atlas");assert status==200
             assert b"PRIVATE ARG" not in data and len(json.loads(data)["bindings"])==3
