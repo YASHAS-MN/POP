@@ -74,12 +74,13 @@ class Trial:
         try:
             c.request(method,path,body=body,headers=h);r=c.getresponse();return r.status,dict(r.getheaders()),r.read()
         finally:c.close()
-    def websocket(self,cookie=None,origin=None):
+    def websocket(self,cookie=None,origin=None,hostname="127.0.0.1"):
         raw=socket.create_connection(("127.0.0.1",self.port),timeout=3)
-        s=self.ctx.wrap_socket(raw,server_hostname="127.0.0.1")
+        s=self.ctx.wrap_socket(raw,server_hostname=hostname)
         f=s.makefile("rb")
         key=base64.b64encode(os.urandom(16)).decode()
-        req=f"GET /api/ws HTTP/1.1\r\nHost: 127.0.0.1:{self.port}\r\nOrigin: {origin or self.origin}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n"
+        ws_origin=origin or f"https://{hostname}:{self.port}"
+        req=f"GET /api/ws HTTP/1.1\r\nHost: {hostname}:{self.port}\r\nOrigin: {ws_origin}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n"
         if cookie:req+=f"Cookie: {cookie}\r\n"
         s.sendall((req+"\r\n").encode())
         status=int(f.readline().split()[1]);heads={}

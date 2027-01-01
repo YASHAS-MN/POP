@@ -23,4 +23,5 @@ jobs:
           python3 tests/v02.py
           node --check web/sw.js
           python3 tests/v021.py
-          bash -n scripts/service.sh scripts/service-run.sh scripts/tls.sh
+          for f in scripts/*.sh; do bash -n "$f"; done
+          python3 tests/benchmark_v02.py --seconds 5 --rounds 1

@@ -61,9 +61,14 @@ def run():
             assert trial.request("GET","/api/session",old_cookie)[0]==401
             assert request("POST","/api/pair",body={"ticket":ticket})[0]==401
             assert request("GET","/api/session",cookie)[0]==200
+            assert trial.websocket(cookie,trial.origin,hostname=HOST)[0]==403
+            status,ws,reader=trial.websocket(cookie,hostname=HOST);assert status==101
+            with ws,reader:assert ws_metrics(ws,reader)["ram_total_mib"]>0
             trial.stop();cert("127.0.0.1")
             assert trial.start(*args) is None
             assert request("GET","/api/session",cookie)[0]==200
+            status,ws,reader=trial.websocket(cookie,hostname=HOST);assert status==101
+            with ws,reader:assert ws_metrics(ws,reader)["uptime_sec"]>=0
             trial.stop()
             # No address at startup: DNS-only cert remains valid, old CA stays.
             # Simulate fresh DNS-only leaf by removing only temporary leaf files.
