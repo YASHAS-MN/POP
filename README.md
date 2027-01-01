@@ -15,7 +15,7 @@ cargo test --manifest-path backend/Cargo.toml --locked
 python3 tests/v02.py
 ```
 
-Current stable Rust recommended (owner has 1.93.1). First build generates Cargo.lock if absent and downloads dependencies; subsequent builds use --locked. Keep the generated lockfile. CI/owner build is required: the authoring container did not have Rust. The legacy C source is unchanged and can still be built with `bash build-c.sh`; the complete v0.1 front/back-end is at commit `0a5e5543bb157a24ab3725ba360571b0cb1c5796`. The original C smoke test still runs with `bash tests/smoke.sh`.
+Current stable Rust recommended (owner has 1.93.1). First build generates Cargo.lock if absent and downloads dependencies; subsequent builds use --locked. Keep the generated lockfile. The authoring container lacked Rust, but the Rust release build, unit test and end-to-end TLS/WSS/mock IPC tests passed in [GitHub CI](https://github.com/YASHAS-MN/POP/actions/runs/53105638625). Real phone validation remains required. The legacy C source is unchanged and can still be built with `bash build-c.sh`; the complete v0.1 front/back-end is at commit `0a5e5543bb157a24ab3725ba360571b0cb1c5796`. The original C smoke test still runs with `bash tests/smoke.sh`.
 
 ## Pair your phone
 
