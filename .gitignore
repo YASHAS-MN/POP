@@ -9,3 +9,5 @@
 *.token
 __pycache__/
 /benchmark-results/
+
+/backend/target/

@@ -23,6 +23,27 @@ Rust + single-threaded Tokio + Axum, TLS via Rustls/ring. The original interface
 
 ## Build
 
+### Preferred for owner testing: prebuilt CI binary
+
+Successful pushes to POP development branches publish the tested Linux x86_64
+release executable as a commit-specific GitHub Actions artifact (30-day
+retention). No runtime change or updater daemon. In the matching clean
+worktree:
+
+```sh
+# Once, if gh is not already installed/authenticated:
+sudo apt install gh
+gh auth login
+# For each new tested revision:
+bash build.sh --ci
+```
+
+This downloads rather than compiles; use the existing service install/rollback
+procedure after fetching. No certificate, pairing or live service is changed by
+the downloader. See [prebuilt workflow](docs/PREBUILT.md).
+
+### Source build (development/fallback)
+
 ```sh
 sudo apt install --no-install-recommends rustc cargo openssl qrencode
 bash build.sh

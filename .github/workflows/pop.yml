@@ -1,14 +1,14 @@
 name: POP validation
 on:
   push:
-    branches: [main, "pop-v0.2", "pop-v0.2.1", "pop-v0.3"]
+    branches: [main, "pop-v*"]
   pull_request:
     branches: [main]
 permissions:
   contents: read
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -27,3 +27,19 @@ jobs:
           python3 tests/benchmark_desktop.py --seconds 5
           for f in scripts/*.sh; do bash -n "$f"; done
           python3 tests/benchmark_v02.py --seconds 5 --rounds 1
+      - name: Verify prebuilt installer
+        run: bash tests/prebuilt.sh
+      - name: Package tested release binary
+        if: github.event_name == 'push'
+        run: |
+          bash scripts/package-build.sh
+          bash build.sh --ci --from-dir build/ci-artifact
+          cmp backend/target/release/pop build/ci-artifact/pop
+      - name: Upload release binary
+        if: github.event_name == 'push'
+        uses: actions/upload-artifact@v4
+        with:
+          name: pop-linux-x86_64-${{ github.sha }}
+          path: build/ci-artifact/
+          if-no-files-found: error
+          retention-days: 30

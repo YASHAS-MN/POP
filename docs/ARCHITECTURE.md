@@ -62,3 +62,13 @@ allowlist, validated live window addresses. Power separately gated with
 one-use action/session-bound expiry challenge and direct systemctl subprocess
 (no privilege escalation, no shell). Fixed app/Noctalia/MAGELLAN launches use
 the compositor's graphical environment. No new background task.
+
+## Build and delivery
+
+CI builds once with the unchanged release profile on Ubuntu 24.04 x86_64,
+runs tests, and uploads the binary, commit, glibc version and SHA-256 checksum.
+Owner checkouts can fetch the exact successful push artifact without invoking
+Cargo. Artifact integrity verification is not independent code signing; trust
+the repository and GitHub Actions run. No binaries committed to Git, no
+third-party updater process, no automatic self-update, and no runtime overhead.
+See [PREBUILT.md](PREBUILT.md).
