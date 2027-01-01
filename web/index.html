@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#090c14">
+  <meta name="color-scheme" content="dark">
+  <title>POP / PC Over Phone</title>
+  <link rel="stylesheet" href="/app.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <section class="portrait" aria-label="Rotate device to landscape">
+    <div class="tilt-icon" aria-hidden="true">▭</div>
+    <p class="eyebrow">POP / PC OVER PHONE</p>
+    <h1>Turn your phone sideways.</h1>
+    <p>POP is intentionally designed for landscape orientation only.</p>
+  </section>
+  <div class="shell">
+    <header class="topbar">
+      <div class="identity"><div class="brand-mark">✦</div><div><strong>POP</strong><span>PC OVER PHONE</span></div></div>
+      <nav class="tabs" aria-label="Dashboard pages">
+        <button class="tab selected" data-page="ambient" aria-pressed="true">OVERVIEW</button>
+        <button class="tab" data-page="vitals" aria-pressed="false">VITALS</button>
+        <button class="tab" data-page="desktop" aria-pressed="false">DESKTOP</button>
+        <button class="tab" data-page="activity" aria-pressed="false">ACTIVITY</button>
+      </nav>
+      <div class="status"><span class="status-dot" id="status-dot"></span><span id="status">Connecting</span><span class="version">0.1</span></div>
+    </header>
+
+    <main id="main">
+      <section id="page-ambient" class="page overview selected" aria-label="Overview">
+        <div class="compass-panel panel">
+          <div class="section-eyebrow">MAGELLAN // DESK</div>
+          <svg class="compass" viewBox="0 0 220 220" role="img" aria-label="Decorative Magellan compass">
+            <defs><radialGradient id="compass-back"><stop offset="0" stop-color="#1c2134" stop-opacity=".85"/><stop offset="1" stop-color="#111828" stop-opacity=".08"/></radialGradient></defs>
+            <circle cx="110" cy="110" r="101" fill="url(#compass-back)" stroke="#47506b" stroke-width=".8"/>
+            <circle cx="110" cy="110" r="87" fill="none" stroke="#3a445b" stroke-width=".8"/>
+            <g id="tick-marks"></g>
+            <path d="M110 28 L120 101 L192 110 L120 119 L110 192 L100 119 L28 110 L100 101Z" fill="#1a2336" stroke="#536077" stroke-width="1"/>
+            <path d="M110 110 L92 41 L119 102 Z" fill="#c4b2ff"/>
+            <path d="M110 110 L128 179 L101 118 Z" fill="#8cc9ff"/>
+            <circle cx="110" cy="110" r="6" fill="#0c111f" stroke="#d8c7ff" stroke-width="1.4"/>
+            <circle cx="110" cy="110" r="2" fill="#ffba6b"/>
+            <g class="compass-letters"><text x="110" y="19">N</text><text x="110" y="211">S</text><text x="15" y="113">W</text><text x="205" y="113">E</text></g>
+            <circle class="orbit" cx="110" cy="110" r="95" fill="none" stroke="#c4b2ff" stroke-width="1.3" stroke-dasharray="5 35 1 35" opacity=".55"/>
+          </svg>
+          <div class="compass-footer"><span>NO MAPS.</span><span>NO LIMITS.</span></div>
+        </div>
+        <div class="time-panel panel">
+          <div class="section-eyebrow">LOCAL TIME / DESKTOP UPTIME</div>
+          <time class="clock" id="clock">--:--</time>
+          <div id="date" class="date">--</div>
+          <div class="hairline"></div>
+          <div class="small-data"><div><small>DESKTOP UPTIME</small><strong id="uptime">--</strong></div><div><small>BATTERY</small><strong id="battery">--</strong></div></div>
+          <div class="hairline"></div>
+          <p class="subtle">LAN DASHBOARD <span class="tiny-accent">•</span> NATIVE LINUX BACKEND</p>
+        </div>
+        <div class="glance-panel panel">
+          <div class="section-eyebrow">SYSTEM GLANCE <span class="live-hint">LIVE ON REQUEST</span></div>
+          <div class="glance-grid">
+            <div class="metric"><small>CPU</small><strong id="cpu">--</strong><div class="meter"><span id="cpu-bar"></span></div></div>
+            <div class="metric"><small>MEMORY</small><strong id="ram">--</strong><div class="meter"><span id="ram-bar"></span></div></div>
+            <div class="metric"><small>iGPU</small><strong id="gpu">--</strong><div class="meter"><span id="gpu-bar"></span></div></div>
+            <div class="metric"><small>NVIDIA</small><strong id="nvidia">--</strong><div class="meter gpu-indicator"><span></span></div></div>
+          </div>
+          <div class="hairline"></div>
+          <div class="link-row"><span>LAN download</span><strong id="down">--</strong></div>
+          <div class="link-row"><span>LAN upload</span><strong id="up">--</strong></div>
+        </div>
+      </section>
+
+      <section id="page-vitals" class="page vitals" aria-label="Hardware vitals" hidden>
+        <div class="panel full-panel"><div class="section-eyebrow">LIVE TELEMETRY <span class="live-hint">2.5 SECOND REFRESH</span></div>
+          <div class="vitals-grid">
+            <div class="stat-tile"><small>CPU LOAD</small><strong id="v-cpu">--</strong><span id="v-temp">Temperature unavailable</span></div>
+            <div class="stat-tile"><small>RAM USED</small><strong id="v-ram">--</strong><span id="v-ram-total">--</span></div>
+            <div class="stat-tile"><small>SWAP USED</small><strong id="v-swap">--</strong><span>MiB</span></div>
+            <div class="stat-tile"><small>AMD iGPU</small><strong id="v-gpu">--</strong><span id="v-nvidia">NVIDIA status --</span></div>
+            <div class="stat-tile"><small>BATTERY</small><strong id="v-battery">--</strong><span id="v-ac">Power source --</span></div>
+            <div class="stat-tile"><small>ROOT SSD</small><strong id="v-storage">--</strong><span>GiB used / total</span></div>
+            <div class="stat-tile"><small>NETWORK ↓ / ↑</small><strong id="v-network">--</strong><span>Interface traffic (all processes)</span></div>
+            <div class="stat-tile"><small>DISK TRAFFIC</small><strong id="v-disk">--</strong><span>Read + write</span></div>
+          </div>
+        </div>
+      </section>
+
+      <section id="page-desktop" class="page desktop" aria-label="Desktop controls roadmap" hidden>
+        <div class="panel road-panel"><div class="section-eyebrow">HYPRLAND // WORKSPACES</div><div class="workspace-grid" aria-label="Workspace control planned">
+          <button disabled>01</button><button disabled>02</button><button disabled>03</button><button disabled>04</button><button disabled>05</button><button disabled>06</button><button disabled>07</button><button disabled>08</button><button disabled>09</button><button disabled>10</button>
+        </div><p class="hint">Workspace switching and live window list are reserved for the authenticated-control phase.</p></div>
+        <div class="panel road-panel"><div class="section-eyebrow">QUICK LAUNCH / SAFE COMMANDS</div><div class="command-grid">
+          <button disabled>⌘ Terminal</button><button disabled>◉ Chrome</button><button disabled>◇ Obsidian</button><button disabled>⌘ Zed</button><button disabled>▣ Files</button><button disabled>⌨ Atlas</button><button disabled>▧ Desktop</button><button disabled>☾ Night light</button>
+        </div><p class="hint">Commands are not exposed over unencrypted HTTP. Lock, suspend, restart and shutdown will require authenticated HTTPS and confirmation.</p></div>
+      </section>
+
+      <section id="page-activity" class="page activity" aria-label="Media and productivity roadmap" hidden>
+        <div class="panel road-panel"><div class="section-eyebrow">MUSIC / MPRIS + CAVA</div><div class="sound-bars" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div><strong class="planned-title">Media controls, on demand</strong><p class="hint">No audio process is started by this prototype. Spectrum rendering and MPRIS are planned modules.</p></div>
+        <div class="panel road-panel"><div class="section-eyebrow">PRODUCTIVITY / OPTIONAL</div><div class="activity-grid"><div><small>SCREEN TIME</small><strong>Planned</strong><span>Read existing Noctalia data</span></div><div><small>GITHUB STREAK</small><strong>Planned</strong><span>Read cached contributions</span></div></div><p class="hint">POP will reuse existing MAGELLAN information, not run duplicate trackers.</p></div>
+      </section>
+    </main>
+
+    <footer class="footer"><span>POP <span class="tiny-accent">/</span> MAGELLAN LABS</span><span id="footnote">Landscape only · Trusted LAN · Read-only prototype</span><button id="fullscreen" title="Enter fullscreen">⛶ Fullscreen</button></footer>
+    <section class="auth" id="auth" hidden aria-live="polite"><div class="auth-card"><div class="section-eyebrow">CONNECT TO YOUR PC</div><h2>Pair this screen</h2><p>Open the complete URL shown in the POP terminal, or paste its 64-character token below.</p><input id="token-input" type="password" maxlength="64" placeholder="Session token" autocomplete="off" spellcheck="false"><button id="connect">Connect</button><p id="auth-error" class="auth-error"></p></div></section>
+  </div>
+</body>
+</html>

@@ -1,0 +1,10 @@
+/build/
+*.o
+*.swp
+*.log
+.env
+*.key
+*.crt
+*.pem
+*.token
+__pycache__/
