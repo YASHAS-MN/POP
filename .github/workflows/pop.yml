@@ -12,6 +12,9 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
       - name: Build both backends and test
         run: |
           rustc --version
@@ -25,6 +28,9 @@ jobs:
           python3 tests/v021.py
           python3 tests/v03.py
           python3 tests/v04.py
+          python3 tests/v05.py
+          node tests/power-ui.js
+          python3 tests/ui.py
           python3 tests/benchmark_desktop.py --seconds 5
           for f in scripts/*.sh; do bash -n "$f"; done
           python3 tests/benchmark_v02.py --seconds 5 --rounds 1

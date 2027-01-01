@@ -99,13 +99,13 @@
     try { const r = await api(path, json(data)); online(true); return r; } catch { online(false); return null; }
   }
   function unpaired(message = 'Open a fresh pairing link from the PC.') {
-    paired = false; epoch++; stopSocket(); stopSound(); disarm();
+    paired = false; epoch++; stopSocket(); stopSound(); closePower();
     $('auth').hidden = false; $('offline').hidden = true; show('auth-error', message);
   }
   function welcome(d) {
     paired = true; $('auth').hidden = true; show('auth-error', '');
     can = {control:!!d.can_control, power:!!d.can_power};
-    $('lock').classList.toggle('off', !can.control); $('restart').classList.toggle('off', !can.power);
+    $('lock').classList.toggle('off', !can.control); $('power').classList.toggle('off', !can.power);
     show('p-cpu-sub', d.threads ? d.threads + ' threads' : '');
     online(true); refresh();
   }
@@ -172,31 +172,68 @@
     }
   }
 
-  // ---- Home: lock and restart ---------------------------------------------------
-  let sure = null, sureTimer = 0;
-  function say(text, ms = 3000) { clearTimeout(sureTimer); show('ask', text); if (text) sureTimer = setTimeout(disarm, ms); }
-  function disarm() { clearTimeout(sureTimer); sure = null; $('restart').classList.remove('sure'); show('ask', ''); }
-  $('lock').addEventListener('click', async () => {
+  // ---- Home: lock and confirmed power options -----------------------------------
+  const menu = $('power-menu'), powerChoices = all('[data-power]');
+  let sure = null, sureTimer = 0, askTimer = 0, preparing = false, confirming = false;
+  function say(text, ms = 3000) { clearTimeout(askTimer); show('ask', text); if (text) askTimer = setTimeout(() => show('ask', ''), ms); }
+  function disarm(message = '') {
+    clearTimeout(sureTimer); sure = null;
+    powerChoices.forEach(b => b.classList.remove('sure'));
+    show('power-status', message);
+  }
+  function closePower() {
     disarm();
+    if (menu.open) menu.close();
+    $('power').setAttribute('aria-expanded', 'false');
+  }
+  $('power').addEventListener('click', () => {
+    if (!paired || menu.open || confirming) return;
+    disarm(can.power ? 'Choose an action' : 'Turn on power control on the PC');
+    powerChoices.forEach(b => { b.disabled = !can.power; });
+    menu.showModal();
+    $('power').setAttribute('aria-expanded', 'true');
+  });
+  $('power-cancel').addEventListener('click', closePower);
+  menu.addEventListener('cancel', e => { e.preventDefault(); closePower(); });
+  menu.addEventListener('close', () => { if (!menu.open) { disarm(); $('power').setAttribute('aria-expanded', 'false'); } });
+  menu.addEventListener('click', e => { if (e.target === menu) closePower(); });
+  $('lock').addEventListener('click', async () => {
+    closePower();
     if (!can.control) return say('Turn on controls on the PC');
     const r = await send('/api/action', {id:'lock'});
     say(r && r.ok ? 'Locked' : 'Could not lock');
   });
-  $('restart').addEventListener('click', async () => {
-    if (!can.power) { disarm(); return say('Turn on power control on the PC'); }
-    if (!sure) {
-      sure = {at:Infinity};
-      const r = await send('/api/power/prepare', {action:'restart'});
-      if (!sure) return;
-      if (!r || !r.ok) { disarm(); return say('Could not ask the PC'); }
-      sure = {at:Date.now(), challenge:(await r.json()).challenge};
-      $('restart').classList.add('sure'); say('Tap again to restart', 5000);
-    } else if (Date.now() - sure.at > 500) { // an accidental double tap is not a yes
-      const challenge = sure.challenge; disarm();
-      const r = await send('/api/power/confirm', {action:'restart',challenge});
-      say(r && r.ok ? 'Restarting' : 'Restart was refused', 8000);
+  powerChoices.forEach(button => button.addEventListener('click', async () => {
+    if (!paired || !can.power || !menu.open || preparing || confirming) return;
+    const action = button.dataset.power, label = action === 'shutdown' ? 'shut down' : 'reboot';
+    if (sure?.action === action) {
+      if (Date.now() - sure.at <= 500) return; // a fast double tap is never confirmation
+      const challenge = sure.challenge;
+      confirming = true; closePower();
+      try {
+        const r = await send('/api/power/confirm', {action,challenge});
+        say(r && r.ok ? (action === 'shutdown' ? 'Shutting down' : 'Rebooting') : 'Power action was refused', 8000);
+      } finally { confirming = false; }
+      return;
     }
-  });
+    disarm('Preparing ' + label + '…');
+    const pending = {action, at:Infinity};
+    sure = pending; preparing = true;
+    try {
+      const r = await send('/api/power/prepare', {action});
+      const data = r?.ok ? await r.json() : null;
+      if (sure !== pending || !menu.open || !paired) return; // closed, hidden or unpaired during request
+      if (typeof data?.challenge !== 'string' || !/^[0-9a-f]{64}$/i.test(data.challenge)) {
+        disarm('Could not ask the PC'); return;
+      }
+      pending.at = Date.now(); pending.challenge = data.challenge;
+      button.classList.add('sure');
+      show('power-status', 'Tap ' + (action === 'shutdown' ? 'Shutdown' : 'Reboot') + ' again to confirm');
+      sureTimer = setTimeout(() => disarm('Confirmation expired. Choose an action again.'), 5000);
+    } catch {
+      if (sure === pending) disarm('Could not ask the PC');
+    } finally { preparing = false; }
+  }));
 
   // ---- Workspaces ----------------------------------------------------------------
   const spaces = all('#spaces button'), launch = all('[data-action]');
@@ -327,7 +364,7 @@
     $('page-home').classList.toggle('live', visible() && page === 'home');
     if (!visible() || page !== 'music') stopSound();
     if (!wantSocket()) stopSocket();
-    if (page !== 'home') disarm();
+    if (page !== 'home' || !visible()) closePower();
     stay(); tick();
   }
   setInterval(tick, 2500);
@@ -345,7 +382,13 @@
   // ---- Screen: size, clock, staying awake, and protecting the OLED ----------------------
   const root = document.documentElement.style;
   function fit() {
-    root.setProperty('--s', Math.min(innerWidth / 892, innerHeight / 412).toFixed(4));
+    const w = deck.clientWidth, h = deck.clientHeight;
+    if (!w || !h) return;
+    const scale = Math.min(w / 892, h / 412);
+    root.setProperty('--s', String(scale));
+    root.setProperty('--ex', Math.max(0, w / scale - 892) + 'px');
+    root.setProperty('--ey', Math.max(0, h / scale - 412) + 'px');
+    if (h > w) closePower();
     deck.scrollLeft = names.indexOf(page) * deck.clientWidth;
   }
   let minute = -1;
@@ -363,17 +406,27 @@
     if (!navigator.wakeLock || awake || !visible() || !paired) return;
     try { awake = await navigator.wakeLock.request('screen'); awake.addEventListener('release', () => { awake = null; }); } catch { awake = null; }
   }
-  $('clock').addEventListener('click', async () => {
+  async function toggleFullscreen() {
     try {
-      if (document.fullscreenElement) await document.exitFullscreen();
-      else { await document.documentElement.requestFullscreen({navigationUI:'hide'}); await screen.orientation.lock('landscape'); }
-    } catch {}
-  });
+      if (document.fullscreenElement) {
+        await document.exitFullscreen();
+        try { screen.orientation.unlock?.(); } catch {}
+      } else {
+        if (!document.documentElement.requestFullscreen) throw Error('Fullscreen unavailable');
+        await document.documentElement.requestFullscreen({navigationUI:'hide'});
+        try { await screen.orientation.lock?.('landscape'); } catch {} // browser may not support locking
+      }
+    } catch { say('Fullscreen unavailable in this browser'); }
+    fit();
+  }
+  all('#clock,.now').forEach(b => b.addEventListener('click', toggleFullscreen));
   $('connect').addEventListener('click', () => pair($('token-input').value.trim()));
   $('token-input').addEventListener('keydown', e => { if (e.key === 'Enter') pair(e.target.value.trim()); });
   addEventListener('resize', fit);
+  window.visualViewport?.addEventListener('resize', fit);
+  document.addEventListener('fullscreenchange', fit);
   document.addEventListener('visibilitychange', refresh);
-  addEventListener('pagehide', () => { stopSocket(); stopSound(); });
+  addEventListener('pagehide', () => { closePower(); stopSocket(); stopSound(); });
   addEventListener('pageshow', refresh);
   setInterval(clock, 1000); clock(); fit();
   const ticket = location.hash.slice(1);

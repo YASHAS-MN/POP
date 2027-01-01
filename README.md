@@ -8,16 +8,19 @@ New phone interface: five pages on pure black in neon purple, one swipe apart.
 
 | Page | What it shows |
 | --- | --- |
-| Home | MAGELLAN logo, time, date, CPU, memory, graphics, battery, screen time, lock and restart |
+| Home | MAGELLAN logo, time, date, CPU, memory, graphics, battery, screen time, lock and power menu |
 | Workspaces | Workspaces 1-10, open applications, quick launch |
 | Today | Screen time by application, GitHub streak and the last 13 weeks |
 | Performance | CPU and RAM; tap one to see usage by application |
 | Music | Player, sound bars and timed lyrics when the song has them |
 
-Swipe to change page. Tap the clock for full screen. Tap the sound bars to
-start or stop them. Restart needs two taps and the `power` control mode.
-Suspend, shutdown and the on-phone shortcut list are no longer in the
-interface; their API routes are unchanged.
+Swipe to change page. The layout distributes spare landscape space and respects
+display cutouts. Tap the clock for fullscreen (the Android browser decides
+whether system bars can be hidden; the installed PWA already requests fullscreen).
+Tap the sound bars to start or stop them. The compact power icon opens a blurred
+Shutdown/Reboot menu. Choose an action and tap it again to confirm within five
+seconds; a fast double tap cannot confirm. Power actions require the local
+`power` control mode. Suspend remains API-only.
 
 **Lyrics use the internet.** When the music page is open, POP sends the title
 and artist of the current song to [LRCLIB](https://lrclib.net), once per song,

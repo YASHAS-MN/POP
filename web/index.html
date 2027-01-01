@@ -19,34 +19,34 @@
         <svg viewBox="166 130 1600 1620"><g class="dots"><path stroke="none" fill="#c78bff" class="dt" transform="translate(1411.9 1224.1) rotate(118)" d="M0-6l6 6-6 6-6-6z"/><path stroke="none" fill="#c78bff" class="dt" transform="translate(1434.2 1176.2) rotate(112)" d="M0-5.8l5.8 5.8-5.8 5.8-5.8-5.8z"/><path stroke="none" fill="#c78bff" class="dt" transform="translate(1451.4 1126.2) rotate(106)" d="M0-5.5l5.5 5.5-5.5 5.5-5.5-5.5z"/><path stroke="none" fill="#c78bff" class="dt" transform="translate(1463.3 1074.7) rotate(100)" d="M0-5.3l5.3 5.3-5.3 5.3-5.3-5.3z"/><path stroke="none" fill="#c78bff" class="dt" transform="translate(1469.8 1022.2) rotate(94)" d="M0-5.1l5.1 5.1-5.1 5.1-5.1-5.1z"/><path stroke="none" fill="#c78bff" class="dt" transform="translate(1466.1 916.7) rotate(82)" d="M0-4.7l4.7 4.7-4.7 4.7-4.7-4.7z"/><path stroke="none" fill="#c78bff" class="dt" transform="translate(1456.0 864.8) rotate(76)" d="M0-4.5l4.5 4.5-4.5 4.5-4.5-4.5z"/><path stroke="none" fill="#c78bff" class="dt" transform="translate(1440.5 814.3) rotate(70)" d="M0-4.3l4.3 4.3-4.3 4.3-4.3-4.3z"/><path stroke="none" fill="#c78bff" class="dt" transform="translate(1419.9 765.6) rotate(64)" d="M0-4.1l4.1 4.1-4.1 4.1-4.1-4.1z"/><path stroke="none" fill="#c78bff" class="dt" transform="translate(1394.3 719.4) rotate(58)" d="M0-3.9l3.9 3.9-3.9 3.9-3.9-3.9z"/><path stroke="none" fill="#c78bff" class="dt" transform="translate(1363.9 676.1) rotate(52)" d="M0-3.8l3.8 3.8-3.8 3.8-3.8-3.8z"/><path stroke="none" fill="#c78bff" class="dt" transform="translate(1329.3 636.2) rotate(46)" d="M0-3.6l3.6 3.6-3.6 3.6-3.6-3.6z"/><path stroke="none" fill="#c78bff" class="dt" transform="translate(1290.6 600.1) rotate(40)" d="M0-3.4l3.4 3.4-3.4 3.4-3.4-3.4z"/><path stroke="none" fill="#c78bff" class="dt" transform="translate(1248.4 568.3) rotate(34)" d="M0-3.3l3.3 3.3-3.3 3.3-3.3-3.3z"/><path stroke="none" fill="#c78bff" class="dt" transform="translate(1203.1 541.1) rotate(28)" d="M0-3.1l3.1 3.1-3.1 3.1-3.1-3.1z"/><path stroke="none" fill="#c78bff" class="dt" transform="translate(1155.2 518.8) rotate(22)" d="M0-3l3 3-3 3-3-3z"/><path stroke="none" fill="#c78bff" class="dt" transform="translate(1105.2 501.6) rotate(16)" d="M0-2.9l2.9 2.9-2.9 2.9-2.9-2.9z"/><path stroke="none" fill="#c78bff" class="dt" transform="translate(1053.7 489.7) rotate(10)" d="M0-2.7l2.7 2.7-2.7 2.7-2.7-2.7z"/><path stroke="none" fill="#c78bff" class="dt" transform="translate(1001.2 483.2) rotate(4)" d="M0-2.6l2.6 2.6-2.6 2.6-2.6-2.6z"/></g><path stroke="none" fill="#f0d9ff" class="mac" opacity="1" transform="translate(1352.9 1311.6) rotate(130)" d="M0-24.7l13 24.7-13 24.7-13-24.7z"/><path d="M922.2,220l2-2.7 4.3-7 2-2.7 2.3-2.5 1.3-1.1 3.1-2 3.8-1.6 6.8-1.8 23-3.8-1.5 3.1-3 8.1-1.4 3.1-1.9 2.8-2.6 2.3-1.6 1-3.9 1.5-2.3 .6-5.1 .8-25.3 1.9z" class="eye" /></svg>
         <svg class="sail" viewBox="166 130 1600 1620"><g><path d="M966,482l15.8-.8 15.9-.3 15.9 .3 8 .4 15.9 1.3 15.8 2 7.9 1.2 7.8 1.5 15.6 3.4 15.4 4.1 7.7 2.3 15 5.2 14.9 5.8 7.3 3.1 14.5 6.7 14.1 7.2 13.9 7.7-14.8-5.7-14.8-5.3-22.5-7.2-7.6-2.3-22.6-6.2-15.2-3.9-15.2-3.6-30.7-6.4-15.4-2.8-15.5-2.5-15.6-2.1-15.7-1.8-15.8-1.3z" fill="#fff" /></g></svg>
       </div>
-      <div class="time" id="clock" aria-label="Time"><span id="hh">--</span><i>:</i><span id="mm">--</span></div>
+      <button class="time" id="clock" aria-label="Time; toggle fullscreen" title="Toggle fullscreen"><span id="hh">--</span><i>:</i><span id="mm">--</span></button>
       <div class="date" id="date"></div>
-      <div class="power"><button id="lock" aria-label="Lock the PC"><svg viewBox="0 0 24 24"><path d="M5.500 10.500h13v9.500h-13zM8.500 10.500V7.500a3.500 3.500 0 0 1 7 0v3"/></svg></button><button id="restart" aria-label="Restart the PC"><svg viewBox="0 0 24 24"><path d="M19 12a7 7 0 1 1-2.300-5.200M17.500 3v4.300h-4.300"/></svg></button></div>
+      <div class="power"><button id="lock" aria-label="Lock the PC"><svg viewBox="0 0 24 24"><path d="M5.500 10.500h13v9.500h-13zM8.500 10.500V7.500a3.500 3.500 0 0 1 7 0v3"/></svg></button><button id="power" aria-label="PC power options" aria-haspopup="dialog" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M12 2v10M6 5a9 9 0 1 0 12 0"/></svg></button></div>
       <div class="ask" id="ask" role="status"></div>
       <div class="rows meters"><div class="row"><span>Processor</span><div class="bar" id="cpu-bar"></div><b id="cpu">--</b></div><div class="row"><span>Memory</span><div class="bar" id="ram-bar"></div><b id="ram">--</b></div><div class="row"><span>Graphics</span><div class="bar" id="gpu-bar"></div><b id="gpu">--</b></div><div class="row"><span>Battery</span><div class="bar" id="battery-bar"></div><b id="battery">--</b></div></div>
       <footer><span>Screen <b id="screen">--</b></span><span><b id="temp">--</b></span><span>Down <b id="down">--</b></span><span>Up <b id="up">--</b></span></footer>
     </div></section>
 
     <section class="page" id="page-desktop" aria-label="Workspaces"><div class="stage">
-      <header><h1>Workspaces</h1><b class="now">--:--</b></header>
+      <header><h1>Workspaces</h1><button class="now" aria-label="Toggle fullscreen">--:--</button></header>
       <div class="spaces" id="spaces"><button aria-label="Workspace 1"><b>1</b></button><button aria-label="Workspace 2"><b>2</b></button><button aria-label="Workspace 3"><b>3</b></button><button aria-label="Workspace 4"><b>4</b></button><button aria-label="Workspace 5"><b>5</b></button><button aria-label="Workspace 6"><b>6</b></button><button aria-label="Workspace 7"><b>7</b></button><button aria-label="Workspace 8"><b>8</b></button><button aria-label="Workspace 9"><b>9</b></button><button aria-label="Workspace 10"><b>10</b></button></div>
       <h2 class="l">Open now</h2><div class="windows" id="windows"></div>
       <h2 class="r">Launch</h2><div class="launch"><button data-action="terminal"><svg viewBox="0 0 27 27"><path d="M5 8l6 5-6 5M14 19h8"/></svg><span>Terminal</span></button><button data-action="chrome"><svg viewBox="0 0 27 27"><circle cx="13.500" cy="13.500" r="9.500"/><circle cx="13.500" cy="13.500" r="3.800"/><path d="M13.500 9.700h8.600M10.200 15.400L5.800 8M16.800 15.400l-4.300 7.500"/></svg><span>Chrome</span></button><button data-action="obsidian"><svg viewBox="0 0 27 27"><path d="M14 3l7 7-2.500 10-6 4-6.500-5 1-9zM14 3l-2 9 6.500 8M12 12l-6 7"/></svg><span>Obsidian</span></button><button data-action="zed"><svg viewBox="0 0 27 27"><path d="M6 6h15L6 21h15"/></svg><span>Zed</span></button><button data-action="files"><svg viewBox="0 0 27 27"><path d="M4 7.500h7l2.500 3H23v10.500H4z"/></svg><span>Files</span></button><button data-action="atlas"><svg viewBox="0 0 27 27"><path d="M3.500 7.500h20v12h-20zM7.500 11.500h.1M11.500 11.500h.1M15.500 11.500h.1M19.500 11.500h.1M8.500 15.700h10"/></svg><span>Shortcuts</span></button><button data-action="desktop"><svg viewBox="0 0 27 27"><path d="M4 5.500h19v13H4zM9.500 22.500h8"/></svg><span>Show desktop</span></button><button data-action="nightlight"><svg viewBox="0 0 27 27"><path d="M21.500 16.500A9 9 0 1 1 11 5a7.200 7.200 0 0 0 10.500 11.500z"/></svg><span>Night light</span></button></div>
     </div></section>
 
     <section class="page" id="page-today" aria-label="Today"><div class="stage">
-      <header><h1>Today</h1><b class="now">--:--</b></header>
+      <header><h1>Today</h1><button class="now" aria-label="Toggle fullscreen">--:--</button></header>
       <h2 class="l">Screen time</h2><div class="big l" id="today-screen">--</div><div class="rows apps" id="today-apps"></div>
       <h2 class="r">GitHub streak</h2><div class="big r" id="today-streak">--</div><div class="year" id="year"></div><h2 class="r low" id="year-note">Last 3 months</h2>
     </div></section>
 
     <section class="page" id="page-perf" aria-label="Performance"><div class="stage">
-      <header><h1>Performance</h1><b class="now">--:--</b></header>
+      <header><h1>Performance</h1><button class="now" aria-label="Toggle fullscreen">--:--</button></header>
       <div id="perf"><button class="side" id="side-cpu" aria-expanded="false"><span class="name">CPU</span><span class="big"><span id="p-cpu">--</span><s>%</s></span><span class="sub" id="p-cpu-sub"></span><span class="grid" id="p-cpu-grid"></span><span class="rows" id="p-cpu-apps"></span></button><button class="side" id="side-ram" aria-expanded="false"><span class="name">RAM</span><span class="big"><span id="p-ram">--</span><s>%</s></span><span class="sub" id="p-ram-sub"></span><span class="grid" id="p-ram-grid"></span><span class="rows" id="p-ram-apps"></span></button></div>
     </div></section>
 
     <section class="page" id="page-music" aria-label="Music"><div class="stage" id="music">
-      <header><h1>Music</h1><b class="now">--:--</b></header>
+      <header><h1>Music</h1><button class="now" aria-label="Toggle fullscreen">--:--</button></header>
       <div class="player">
         <div class="title" id="song">Nothing playing</div><div class="artist" id="artist"></div>
         <button class="sound" id="sound" aria-label="Start or stop the sound bars"></button>
@@ -61,6 +61,16 @@
     </div></section>
   </main>
 
+  <dialog id="power-menu" aria-label="PC power options">
+    <div class="power-panel">
+      <div class="power-choices">
+        <button id="shutdown" data-power="shutdown"><svg viewBox="0 0 24 24"><path d="M12 2v10M6 5a9 9 0 1 0 12 0"/></svg><span>Shutdown</span></button>
+        <button id="restart" data-power="restart"><svg viewBox="0 0 24 24"><path d="M19 12a7 7 0 1 1-2.300-5.200M17.500 3v4.300h-4.300"/></svg><span>Reboot</span></button>
+      </div>
+      <p id="power-status" role="status"> </p>
+      <button id="power-cancel">Cancel</button>
+    </div>
+  </dialog>
   <div id="offline" role="status" hidden>Reconnecting</div>
   <section id="auth" hidden aria-live="polite"><div class="stage">
     <img src="/logo.svg" alt="">

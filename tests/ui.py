@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Drives all five pages in headless Chrome against a private, mocked POP.
-Needs Node 22+ and google-chrome. Never enables power control: restart replies
+Needs Node 22+ and google-chrome. Never enables power control: power replies
 are faked inside the page. Screenshots: python3 tests/ui.py [OUTPUT_DIR]"""
 import pathlib,subprocess,sys,tempfile
 import v05

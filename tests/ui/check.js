@@ -1,7 +1,7 @@
 const open=require('./cdp.js');const [,,origin,ticket,out]=process.argv;
 // Power replies are faked inside the page and the server runs WITHOUT power control: a restart can never happen.
 const init=`(()=>{window.__power=[];window.__hits=[];const f=window.fetch;window.fetch=async(u,o)=>{u=String(u);__hits.push(u);
- if(u.startsWith('/api/power/')){__power.push(u.split('/').pop()+' '+o.body);return new Response(JSON.stringify({ok:true,challenge:'x'.repeat(64)}),{status:200})}
+ if(u.startsWith('/api/power/')){__power.push(u.split('/').pop()+' '+o.body);return new Response(JSON.stringify({ok:true,challenge:'a'.repeat(64)}),{status:200})}
  const r=await f(u,o);if(u==='/api/session'&&r.ok){const j=await r.json();j.can_power=true;return new Response(JSON.stringify(j),{status:200})}return r}})()`;
 (async()=>{
  const p=await open(init),bad=p.bad,b=p;
@@ -12,9 +12,21 @@ const init=`(()=>{window.__power=[];window.__hits=[];const f=window.fetch;window
  ok('paired, no pairing screen',await p.isHidden('#auth'));ok('ticket removed from address',!(await p.evaluate('location.hash')));
  ok('live numbers',/%/.test(await p.textContent('#cpu')));ok('screen time',/10h 0m/.test(await p.textContent('#screen')));
  await shot('home');
- await p.tap('#restart');await p.waitForTimeout(150);await p.tap('#restart');await p.waitForTimeout(200);ok('fast double tap does not restart',(await p.evaluate('__power')).length===1);
- await shot('ask');await p.waitForTimeout(500);await p.tap('#restart');await p.waitForTimeout(300);ok('second tap confirms',(await p.evaluate('__power.length===2&&__power[1].startsWith("confirm")')));
- await p.tap('#restart');await p.waitForTimeout(5400);ok('restart question times out',!(await p.getAttribute('#restart','class')||'').includes('sure'));
+ await p.tap('#power');await p.waitForTimeout(200);
+ ok('power menu opens without a request',await p.evaluate('document.querySelector("#power-menu").open&&__power.length===0'));
+ ok('choices side by side',await p.evaluate('(()=>{const a=document.querySelector("#shutdown").getBoundingClientRect(),b=document.querySelector("#restart").getBoundingClientRect();return a.right<b.left&&Math.abs(a.top-b.top)<1})()'));
+ await shot('power');
+ await p.tap('#restart');await p.waitForTimeout(150);await p.tap('#restart');await p.waitForTimeout(200);ok('fast double tap does not reboot',(await p.evaluate('__power')).length===1);
+ await shot('ask');await p.waitForTimeout(500);await p.tap('#restart');await p.waitForTimeout(300);ok('second tap confirms reboot',(await p.evaluate('__power.length===2&&JSON.parse(__power[1].slice(8)).action==="restart"')));
+ await p.tap('#power');await p.tap('#shutdown');await p.waitForTimeout(650);await p.tap('#restart');await p.waitForTimeout(650);
+ ok('changing action prepares rather than confirms',await p.evaluate('__power.length===4&&__power[2].startsWith("prepare")&&__power[3].startsWith("prepare")'));
+ await p.tap('#power-cancel');ok('cancel closes menu',await p.evaluate('!document.querySelector("#power-menu").open'));
+ await p.tap('#power');await p.tap('#shutdown');await p.waitForTimeout(650);await p.tap('#shutdown');await p.waitForTimeout(300);
+ ok('shutdown confirms only its own challenge',await p.evaluate('__power.length===6&&__power[5].startsWith("confirm")&&JSON.parse(__power[5].slice(8)).action==="shutdown"'));
+ await p.tap('#power');await p.tap('#restart');await p.waitForTimeout(5400);
+ ok('power question times out',!(await p.getAttribute('#restart','class')||'').includes('sure'));
+ await p.tap('#restart');await p.waitForTimeout(100);ok('expired confirmation requires new prepare',await p.evaluate('__power.length===8&&__power[7].startsWith("prepare")'));
+ await p.tap('#power-cancel');
  await p.tap('#lock');await p.waitForTimeout(400);ok('lock',(await p.textContent('#ask'))==='Locked');
  await go(1);await shot('desktop');ok('two windows',await p.locator('#windows button').count()===2);ok('workspace 1 is here',await p.locator('#spaces .here').textContent()==='1');
  await p.tap('#spaces button:nth-child(2)');await p.waitForTimeout(1600);ok('switch to 2',await p.locator('#spaces .here').textContent()==='2');
@@ -26,7 +38,9 @@ const init=`(()=>{window.__power=[];window.__hits=[];const f=window.fetch;window
  await go(4);await shot('music');ok('lyrics shown',await p.locator('#music.words').count()===1);ok('right line',(await p.textContent('#lines .cur'))==='The line being sung glows here');
  await p.tap('#sound');await p.waitForTimeout(700);const lit=await p.locator('#sound i.on').count();await p.tap('#sound');await p.waitForTimeout(200);ok('sound bars start and stop',lit>10&&await p.locator('#sound i.on').count()===0);
  await p.tap('#play');await p.waitForTimeout(300);ok('play button',!(await p.getAttribute('#play','class')).includes('playing'));
- await p.setViewportSize({width:740,height:360});await p.waitForTimeout(400);ok('keeps page after resize',await p.evaluate('Math.round(deck.scrollLeft/deck.clientWidth)')===4);await shot('small');
+ const filled=()=>p.evaluate(`(()=>{const d=document.getElementById('deck'),s=d.children[Math.round(d.scrollLeft/d.clientWidth)].querySelector('.stage').getBoundingClientRect();return Math.abs(s.width-d.clientWidth)<1&&Math.abs(s.height-d.clientHeight)<1})()`);
+ await p.setViewportSize({width:1000,height:360});await p.waitForTimeout(400);ok('wide landscape fills viewport',await filled());await shot('wide');
+ await p.setViewportSize({width:740,height:360});await p.waitForTimeout(400);ok('keeps page after resize',await p.evaluate('Math.round(deck.scrollLeft/deck.clientWidth)')===4);ok('taller landscape fills viewport',await filled());await shot('small');
  await p.setViewportSize({width:412,height:892});await p.waitForTimeout(300);await shot('portrait');
  ok('no browser errors',bad.length===0);if(bad.length)console.log([...new Set(bad)].join('\n'));
  await b.close();process.exit(failed?1:0);
