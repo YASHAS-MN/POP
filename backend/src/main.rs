@@ -3,7 +3,10 @@ mod auth;
 mod hypr;
 mod metrics;
 mod lan;
+mod lyrics;
+mod names;
 mod power;
+mod usage;
 use axum::{body::{Body,to_bytes},extract::{Request,State,WebSocketUpgrade,ws::{Message,WebSocket}},http::{HeaderMap,HeaderValue,Method,StatusCode},response::Response,routing::get,Router};
 use hyper::server::conn::http1;
 use hyper_util::{rt::{TokioIo,TokioTimer},service::TowerToHyperService};
@@ -23,6 +26,8 @@ struct App {
     last_desktop:Mutex<Option<Instant>>,
     last_media:Mutex<Option<Instant>>, last_activity:Mutex<Option<Instant>>,
     spectrum_slots:Arc<Semaphore>,
+    last_usage:Mutex<Option<Instant>>, usage:Mutex<Option<usage::Snapshot>>,
+    last_lyrics:Mutex<Option<Instant>>, lyrics:Mutex<Option<(String,Value)>>,
 }
 type Shared=Arc<App>;
 fn headers(r:&mut Response){
@@ -98,8 +103,10 @@ async fn http(State(app):State<Shared>,req:Request)->Response{
             "/sw.js"=>return static_file(&app,"sw.js","application/javascript; charset=utf-8"),
             "/icon-192.png"=>return static_file(&app,"icon-192.png","image/png"),
             "/icon-512.png"=>return static_file(&app,"icon-512.png","image/png"),
-            "/health"=>return plain(StatusCode::OK,"POP 0.4 TLS ready\n"),
-            "/api/session"=>return if authorized(&app,req.headers()){js(StatusCode::OK,json!({"paired":true}))}else{deny()},
+            "/logo.svg"=>return static_file(&app,"logo.svg","image/svg+xml"),
+            "/halo.png"=>return static_file(&app,"halo.png","image/png"),
+            "/health"=>return plain(StatusCode::OK,"POP 0.5 TLS ready\n"),
+            "/api/session"=>return if authorized(&app,req.headers()){js(StatusCode::OK,json!({"paired":true,"can_control":app.desktop_controls,"can_power":app.power_controls,"threads":std::thread::available_parallelism().map_or(0,|n|n.get())}))}else{deny()},
             "/api/metrics"=>return if authorized(&app,req.headers()){response(StatusCode::OK,"application/json; charset=utf-8",sample(&app))}else{deny()},
             "/api/media"|"/api/activity"=>{
                 if !authorized(&app,req.headers()){return deny()}
@@ -110,6 +117,36 @@ async fn http(State(app):State<Shared>,req:Request)->Response{
                 }
                 if !permit(&app.last_activity,Duration::from_secs(10)){return plain(StatusCode::TOO_MANY_REQUESTS,"Busy")}
                 return js(StatusCode::OK,activity::productivity())
+            }
+            "/api/usage/cpu"|"/api/usage/ram"=>{
+                if !authorized(&app,req.headers()){return deny()}
+                if !app.desktop_controls{return plain(StatusCode::FORBIDDEN,"Activity disabled locally")}
+                if !permit(&app.last_usage,Duration::from_secs(1)){return plain(StatusCode::TOO_MANY_REQUESTS,"Busy")}
+                // Reading every process can take a while: keep it off the network thread.
+                let value=if path=="/api/usage/ram"{tokio::task::spawn_blocking(usage::memory).await.ok()}else{
+                    let last=app.usage.lock().expect("usage lock").take().filter(|s|s.fresh());
+                    let before=match last{Some(s)=>Some(s),None=>tokio::task::spawn_blocking(usage::snapshot).await.ok()};
+                    if before.as_ref().is_some_and(|s|!s.old_enough()){tokio::time::sleep(Duration::from_millis(500)).await}
+                    match before{
+                        Some(b)=>tokio::task::spawn_blocking(move||usage::cpu(&b)).await.ok().map(|(s,v)|{*app.usage.lock().expect("usage lock")=Some(s);v}),
+                        None=>None
+                    }
+                };
+                return value.map_or_else(||plain(StatusCode::SERVICE_UNAVAILABLE,"Usage unavailable"),|v|js(StatusCode::OK,v))
+            }
+            "/api/lyrics"=>{
+                if !authorized(&app,req.headers()){return deny()}
+                if !app.desktop_controls{return plain(StatusCode::FORBIDDEN,"Activity disabled locally")}
+                if !permit(&app.last_lyrics,Duration::from_secs(2)){return plain(StatusCode::TOO_MANY_REQUESTS,"Busy")}
+                let Some(track)=activity::track().await else{return js(StatusCode::OK,json!({"title":null,"lines":[]}))};
+                let key=track.key();
+                let saved=app.lyrics.lock().expect("lyrics lock").as_ref().filter(|(k,_)|*k==key).map(|(_,v)|v.clone());
+                let mut v=match saved{Some(v)=>v,None=>{
+                    let Some(v)=lyrics::find(&track).await else{return plain(StatusCode::SERVICE_UNAVAILABLE,"Lyrics unavailable")};
+                    *app.lyrics.lock().expect("lyrics lock")=Some((key,v.clone()));v
+                }};
+                v["title"]=track.title.into();
+                return js(StatusCode::OK,v)
             }
             "/api/desktop"=>{
                 if !authorized(&app,req.headers()){return deny()}
@@ -306,7 +343,7 @@ async fn main()->Result<(),Box<dyn std::error::Error>>{
     let managed=c.managed.then(||c.state.join("pair-url"));
     if let Some(p)=&managed{let _=std::fs::remove_file(p);}
     let mut pair_signal=tokio::signal::unix::signal(tokio::signal::unix::SignalKind::user_defined1())?;
-    println!("POP v0.4 | single-threaded TLS | {origin}/");
+    println!("POP v0.5 | single-threaded TLS | {origin}/");
     if let Some(t)=ticket{publish_pair(&origin,&t,managed.as_deref())?}else{println!("Paired device remembered. Use the local pairing command for a fresh link.")}
     if c.managed{
         let p=c.state.join("managed-ready");
@@ -314,7 +351,7 @@ async fn main()->Result<(),Box<dyn std::error::Error>>{
         let mut ready=OpenOptions::new().write(true).create_new(true).mode(0o600).open(p)?;
         writeln!(ready,"{}",std::process::id())?;
     }
-    let app=Arc::new(App{web:c.web,hosts,managed:managed.clone(),auth:Mutex::new(auth),metrics:Mutex::new(metrics::Metrics::new()),ws_slots:Arc::new(Semaphore::new(4)),controls:c.controls,desktop_controls:c.desktop_controls,power_controls:c.power_controls,pending_power:Mutex::new(None),last_atlas:Mutex::new(None),last_sample:Mutex::new(None),last_switch:Mutex::new(None),last_desktop:Mutex::new(None),last_media:Mutex::new(None),last_activity:Mutex::new(None),spectrum_slots:Arc::new(Semaphore::new(1))});
+    let app=Arc::new(App{web:c.web,hosts,managed:managed.clone(),auth:Mutex::new(auth),metrics:Mutex::new(metrics::Metrics::new()),ws_slots:Arc::new(Semaphore::new(4)),controls:c.controls,desktop_controls:c.desktop_controls,power_controls:c.power_controls,pending_power:Mutex::new(None),last_atlas:Mutex::new(None),last_sample:Mutex::new(None),last_switch:Mutex::new(None),last_desktop:Mutex::new(None),last_media:Mutex::new(None),last_activity:Mutex::new(None),spectrum_slots:Arc::new(Semaphore::new(1)),last_usage:Mutex::new(None),usage:Mutex::new(None),last_lyrics:Mutex::new(None),lyrics:Mutex::new(None)});
     let router=Router::new().route("/api/ws",get(websocket)).route("/api/spectrum",get(spectrum_ws)).fallback(http).with_state(app.clone());
     let connections=Arc::new(Semaphore::new(16));
     let mut terminate=tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
@@ -328,9 +365,10 @@ async fn main()->Result<(),Box<dyn std::error::Error>>{
                 publish_pair(&origin,&t,managed.as_deref())?;
             },
             incoming=listener.accept()=>{
-                let (stream,peer)=incoming?;
+                // One failed accept (for example, too many open files) must not end the service.
+                let Ok((stream,peer))=incoming else{tokio::time::sleep(Duration::from_millis(100)).await;continue};
                 if let Some(iface)=&c.interface{
-                    if !lan::allowed(iface,stream.local_addr()?,peer){continue}
+                    if !stream.local_addr().is_ok_and(|a|lan::allowed(iface,a,peer)){continue}
                 }
                 let Ok(slot)=connections.clone().try_acquire_owned()else{continue};
                 let acceptor=acceptor.clone();let service=router.clone();

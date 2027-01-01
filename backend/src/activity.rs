@@ -1,4 +1,5 @@
 // On-demand read-only activity sources and a bounded, optional audio spectrum.
+use crate::{lyrics::Track, names::friendly};
 use axum::extract::ws::{Message, WebSocket};
 use serde_json::{json, Value};
 use std::{collections::BTreeMap, fs::OpenOptions, io::Read, os::unix::fs::OpenOptionsExt,
@@ -43,9 +44,11 @@ fn screen(today: &str) -> Option<Value> {
     let hourly = day.get("hourly")?.as_array()?;
     if hourly.len() != 24 { return None; }
     let total = hourly.iter().try_fold(0u64, |sum, n| sum.checked_add(n.as_u64()?.min(3600)))?;
-    let mut apps: Vec<_> = day.get("apps")?.as_object()?.iter()
-        .filter_map(|(app, n)| Some((clean(app), n.as_u64()?.min(86400))))
-        .filter(|(_, n)| *n > 0).collect();
+    let mut by: BTreeMap<String, u64> = BTreeMap::new();
+    for (app, n) in day.get("apps")?.as_object()? {
+        if let Some(n) = n.as_u64().filter(|n| *n > 0) { *by.entry(friendly(app)).or_default() += n.min(86400); }
+    }
+    let mut apps: Vec<_> = by.into_iter().collect();
     apps.sort_unstable_by(|a,b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
     let apps: Vec<_> = apps.into_iter().take(5).map(|(name, seconds)| json!({"name":name,"seconds":seconds})).collect();
     Some(json!({"seconds":total,"apps":apps}))
@@ -87,7 +90,10 @@ fn github(days: &[String]) -> Option<Value> {
             }
         }
     }
-    streak(days,&entries)
+    let mut result=streak(days,&entries)?;
+    // Newest first; 13 weeks plus the days of a partial week. null = not in the cache.
+    result["recent"]=days.iter().take(97).map(|d|entries.get(d.as_str()).map(|n|(*n).min(1000))).collect::<Vec<_>>().into();
+    Some(result)
 }
 pub fn productivity() -> Value {
     let days=dates();
@@ -106,14 +112,22 @@ async fn player(args: &[&str]) -> Option<String> {
     }).await.ok().flatten();
     result
 }
+const FORMAT:&str="{{status}}\x1f{{playerName}}\x1f{{artist}}\x1f{{title}}\x1f{{position}}\x1f{{mpris:length}}";
+fn now(s:&str)->Option<Value> {
+    let mut p=s.trim_end_matches(['\n','\r']).split('\x1f');
+    let (status,name,artist,title)=(clean(p.next()?),clean(p.next()?),clean(p.next()?),clean(p.next()?));
+    // Microseconds; some players leave either one out.
+    let mut seconds=||p.next().and_then(|v|v.trim().parse::<f64>().ok()).filter(|v|v.is_finite()&&*v>=0.0).map(|v|v/1e6);
+    Some(json!({"status":status,"player":name,"artist":artist,"title":title,"position":seconds(),"length":seconds()}))
+}
 pub async fn media(can_control: bool) -> Value {
-    let output=player(&["metadata","--format","{{status}}\x1f{{playerName}}\x1f{{artist}}\x1f{{title}}"]).await;
-    let now=output.as_deref().and_then(|s| {
-        let mut p=s.trim_end_matches(['\n','\r']).splitn(4,'\x1f');
-        Some(json!({"status":clean(p.next()?),"player":clean(p.next()?),
-                    "artist":clean(p.next()?),"title":clean(p.next()?)}))
-    });
+    let now=player(&["metadata","--format",FORMAT]).await.as_deref().and_then(now);
     json!({"now":now,"can_control":can_control && now.is_some()})
+}
+pub async fn track() -> Option<Track> {
+    let v=player(&["metadata","--format",FORMAT]).await.as_deref().and_then(now)?;
+    let title=v["title"].as_str()?.to_owned();
+    (!title.is_empty()).then(||Track{title,artist:v["artist"].as_str().unwrap_or("").to_owned(),seconds:v["length"].as_f64().unwrap_or(0.0)})
 }
 pub fn valid_action(s: &str) -> bool { matches!(s,"play-pause"|"next"|"previous") }
 pub async fn action(s: &str) -> bool {
@@ -175,6 +189,11 @@ mod tests {
     #[test] fn frames() {
         assert_eq!(frame(b"0;1;2;3;4;5;6;7;8;9;10;11;12;13;14;100;").unwrap().len(),16);
         assert!(frame(b"101;").is_none());assert!(!valid_user("../file"));
+    }
+    #[test] fn song_position_is_optional() {
+        let v=now("Playing\x1fvlc\x1fA\x1fT\x1f1500000\x1f200000000\n").unwrap();
+        assert_eq!((v["position"].as_f64(),v["length"].as_f64()),(Some(1.5),Some(200.0)));
+        let v=now("Playing\x1fvlc\x1fA\x1fT").unwrap();assert!(v["position"].is_null());
     }
     #[test] fn streak_keeps_yesterday() {
         let d=vec!["2027-01-01".into(),"2026-12-31".into(),"2026-12-30".into(),"2026-12-29".into()];

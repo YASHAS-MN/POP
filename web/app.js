@@ -1,436 +1,385 @@
 'use strict';
 (() => {
   const $ = id => document.getElementById(id);
-  let paired = false;
-  let socket = null;
-  let retry = null;
-  let pending = null;
-  let delay = 1000;
-  let activePage = 'ambient';
-  let busy = false;
-  let desktopBusy = false;
-  const metricsPages = new Set(['ambient', 'vitals']);
-  const show = (id, value) => { $(id).textContent = value; };
-  const fraction = n => Math.max(0, Math.min(100, n || 0));
-  const bar = (id, n) => { $(id).style.width = fraction(n) + '%'; };
-  const percent = n => n == null || n < 0 ? 'N/A' : `${Math.round(n)}%`;
-  const mib = n => n == null || n < 0 ? 'N/A' : `${Math.round(n)} MiB`;
+  const all = (q, root = document) => [...root.querySelectorAll(q)];
+  const show = (id, v) => { const e = $(id); if (e.textContent !== v) e.textContent = v; };
+  const json = data => ({method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
+  const names = ['home','desktop','today','perf','music'];
+  const visible = () => !document.hidden;
+  let page = 'home', paired = false, epoch = 0;
+  const on = p => paired && visible() && page === p;
+
+  // ---- Small building blocks -------------------------------------------------
+  function el(tag, cls, text) {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text != null) e.textContent = text;
+    return e;
+  }
+  function cells(root, n) {
+    for (let i = 0; i < n; i++) { const c = el('i'); c.style.setProperty('--i', (i / n).toFixed(3)); root.append(c); }
+    return root;
+  }
+  // Lights the first part of a bar. Something above zero always shows one cell.
+  function fill(root, part, tip = true) {
+    const list = root.children, n = list.length;
+    const k = part > 0 ? Math.max(1, Math.min(n, Math.round(part * n))) : 0;
+    if (root.lit === k) return;
+    root.lit = k;
+    for (let i = 0; i < n; i++) { list[i].classList.toggle('on', i < k); list[i].classList.toggle('tip', tip && i === k - 1); }
+  }
+  function table(root, n, cols, rows) {
+    for (let i = 0; i < cols; i++) {
+      const u = el('u');
+      for (let j = 0; j < rows; j++) { const c = el('i'); c.style.setProperty('--i', (n === 'x' ? i / cols : j / rows).toFixed(3)); u.append(c); }
+      root.append(u);
+    }
+  }
+  function appRows(root, list, cellCount) {
+    while (root.children.length < list.length) {
+      const r = el('div', 'row'); r.append(el('span'), cells(el('div', 'bar'), cellCount), el('b')); root.append(r);
+    }
+    while (root.children.length > list.length) root.lastChild.remove();
+    const top = Math.max(...list.map(a => a.part), 0) || 1;
+    list.forEach((a, i) => {
+      const [name, bar, value] = root.children[i].children;
+      name.textContent = a.name; value.textContent = a.text; fill(bar, a.part / top);
+    });
+  }
+  function number(id, parts) { // [['9','h'],['26','m']]
+    const root = $(id), key = JSON.stringify(parts);
+    if (root.key === key) return;
+    root.key = key; root.replaceChildren(...parts.flatMap(([n, u]) => u ? [n, el('s', '', u)] : [n]));
+  }
+  const percent = n => n == null || n < 0 ? '--' : Math.round(n) + '%';
+  const time = s => { const m = Math.floor(s / 60); return m >= 60 ? Math.floor(m / 60) + 'h ' + m % 60 + 'm' : m + 'm'; };
+  const clockTime = s => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
   const rate = n => {
     if (!Number.isFinite(n) || n < 0) return '--';
-    const units = ['B/s', 'KiB/s', 'MiB/s', 'GiB/s'];
-    let i = 0;
-    while (n >= 1024 && i < units.length - 1) { n /= 1024; i++; }
-    return `${n < 10 ? n.toFixed(1) : Math.round(n)} ${units[i]}`;
+    const u = ['B/s','KB/s','MB/s','GB/s']; let i = 0;
+    while (n >= 1000 && i < 3) { n /= 1024; i++; }
+    return (i && n < 10 ? n.toFixed(1) : Math.round(n)) + ' ' + u[i];
   };
-  const uptime = s => {
-    if (s < 0) return '--';
-    const minutes = Math.floor(s / 60);
-    return `${Math.floor(minutes / 1440)}d ${Math.floor(minutes % 1440 / 60)}h ${minutes % 60}m`;
-  };
-  const setStatus = (message, cls = '') => {
-    show('status', message);
-    $('status-dot').className = `status-dot ${cls}`;
-  };
-  function clock() {
-    const now = new Date();
-    show('clock', now.toLocaleTimeString(undefined, { hour:'2-digit', minute:'2-digit', hour12:false }));
-    show('date', now.toLocaleDateString(undefined, { weekday:'long', day:'2-digit', month:'long', year:'numeric' }));
-  }
-  function render(d) {
-    const used = d.ram_used_mib, total = d.ram_total_mib;
-    const ramText = total > 0 ? `${(used / 1024).toFixed(1)} GiB` : 'N/A';
-    const sleeping = d.nvidia_sleeping === 1 ? 'Sleeping' : d.nvidia_sleeping === 0 ? 'Awake' : 'Unavailable';
-    show('uptime', uptime(d.uptime_sec));
-    show('battery', percent(d.battery) + (d.ac === 1 ? ' ⚡' : ''));
-    show('cpu', percent(d.cpu)); bar('cpu-bar', d.cpu);
-    show('ram', ramText); bar('ram-bar', total > 0 ? used / total * 100 : 0);
-    show('gpu', percent(d.amd_gpu)); bar('gpu-bar', d.amd_gpu);
-    show('nvidia', sleeping);
-    show('down', rate(d.net_down_bps)); show('up', rate(d.net_up_bps));
-    show('v-cpu', percent(d.cpu));
-    show('v-temp', d.cpu_temp_available ? `${d.cpu_temp.toFixed(1)}°C` : 'Temperature unavailable');
-    show('v-ram', ramText);
-    show('v-ram-total', total > 0 ? `${(total / 1024).toFixed(1)} GiB total` : 'Memory unavailable');
-    show('v-swap', mib(d.swap_used_mib));
-    show('v-gpu', percent(d.amd_gpu)); show('v-nvidia', `NVIDIA · ${sleeping}`);
-    show('v-battery', percent(d.battery));
-    show('v-ac', d.ac === 1 ? 'AC connected' : d.ac === 0 ? 'Battery power' : 'AC status unavailable');
-    show('v-storage', d.storage_total_gib >= 0 ? `${d.storage_used_gib.toFixed(0)} / ${d.storage_total_gib.toFixed(0)}` : 'N/A');
-    show('v-network', `${rate(d.net_down_bps)} / ${rate(d.net_up_bps)}`);
-    show('v-disk', rate(d.disk_bps));
-  }
-  const active = () => !document.hidden;
-  const wantSocket = () => paired && active() && metricsPages.has(activePage);
-  async function api(path, options = {}) {
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 4500);
+  const size = m => m >= 1024 ? (m / 1024).toFixed(1) + ' GB' : Math.round(m) + ' MB';
+
+  all('.meters .bar').forEach(b => cells(b, 44));
+  cells($('song-bar'), 60);
+  for (const id of ['cpu','ram']) table($('p-' + id + '-grid'), 'x', 20, 7);
+  table($('sound'), 'y', 16, 8);
+  table($('year'), 'y', 13, 7);
+  all('.dt').forEach((d, i) => d.style.setProperty('--k', i));
+
+  // ---- Connection --------------------------------------------------------------
+  const online = ok => { $('offline').hidden = ok || !$('auth').hidden; };
+  async function api(path, options = {}, limit = 4500) {
+    const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), limit);
     try {
-      return await fetch(path, { cache: 'no-store', credentials: 'same-origin', ...options, signal: ctrl.signal });
+      const r = await fetch(path, {cache:'no-store',credentials:'same-origin',...options,signal:ctrl.signal});
+      if (r.status === 401 && paired) unpaired();
+      return r;
     } finally { clearTimeout(timer); }
   }
-  function stopSocket() {
-    clearTimeout(retry); retry = null;
-    clearTimeout(pending); pending = null;
-    if (socket) { const old = socket; socket = null; old.close(); }
+  // Reads for the page that is open. Anything that arrives after leaving it is dropped.
+  const busy = new Set(), due = {};
+  async function pull(path, every, where, use, limit) {
+    const here = page;
+    if (!where.includes(here) || !on(here) || busy.has(path) || Date.now() < (due[path] || 0)) return;
+    busy.add(path); due[path] = Date.now() + every;
+    try {
+      const r = await api(path, {}, limit);
+      if (r.status === 429) { due[path] = Date.now() + 1000; return; }
+      const d = r.ok ? await r.json() : null;
+      online(true);
+      if (paired && where.includes(page)) use(d);
+    } catch { due[path] = Date.now() + 4000; online(false); }
+    finally { busy.delete(path); }
+  }
+  async function send(path, data) {
+    if (!paired) return null;
+    try { const r = await api(path, json(data)); online(true); return r; } catch { online(false); return null; }
   }
   function unpaired(message = 'Open a fresh pairing link from the PC.') {
-    paired = false; stopSocket(); stopSpectrum(); activityUnavailable('Pairing required.'); desktopUnavailable('Pairing required.');
-    $('auth').hidden = false;
-    show('auth-error', message);
-    setStatus('Pair again', 'down');
+    paired = false; epoch++; stopSocket(); stopSound(); disarm();
+    $('auth').hidden = false; $('offline').hidden = true; show('auth-error', message);
   }
-  async function checkSession() {
+  function welcome(d) {
+    paired = true; $('auth').hidden = true; show('auth-error', '');
+    can = {control:!!d.can_control, power:!!d.can_power};
+    $('lock').classList.toggle('off', !can.control); $('restart').classList.toggle('off', !can.power);
+    show('p-cpu-sub', d.threads ? d.threads + ' threads' : '');
+    online(true); refresh();
+  }
+  let can = {control:false, power:false}, checking = false, wait = 1000, retryAt = 0;
+  async function check() {
+    if (checking || pairing || !$('auth').hidden || Date.now() < retryAt) return;
+    checking = true; const mine = epoch;
     try {
       const r = await api('/api/session');
-      if (r.status === 401) { unpaired(); return false; }
-      if (!r.ok) throw new Error('session unavailable');
-      paired = true; $('auth').hidden = true; return true;
-    } catch {
-      setStatus('Reconnecting', 'down'); return false;
-    }
+      if (mine !== epoch || pairing) return; // pairing finished meanwhile: this answer is old
+      if (r.status === 401) unpaired();
+      else if (r.ok) { wait = 1000; welcome(await r.json()); }
+      else throw 0;
+    } catch { online(false); retryAt = Date.now() + wait; wait = Math.min(wait * 2, 15000); }
+    finally { checking = false; }
   }
-  function schedule() {
-    if (!active() || !metricsPages.has(activePage) || retry) return;
-    retry = setTimeout(async () => {
-      retry = null;
-      if (!active() || !metricsPages.has(activePage)) return;
-      if (await checkSession()) startSocket();
-      else if ($('auth').hidden) schedule();
-    }, delay);
-    delay = Math.min(delay * 2, 15000);
-  }
-  function poll() {
-    if (!wantSocket() || !socket || socket.readyState !== WebSocket.OPEN || pending) return;
+  let pairing = false;
+  async function pair(ticket) {
+    if (pairing) return;
+    if (!/^[0-9a-fA-F]{64}$/.test(ticket)) { show('auth-error', 'Enter the 64-character pairing ticket.'); return; }
+    pairing = true; epoch++;
     try {
-      socket.send('metrics');
-      const current = socket;
-      pending = setTimeout(() => { pending = null; if (socket === current) current.close(); }, 4500);
-    } catch { if (socket) socket.close(); }
+      const r = await api('/api/pair', json({ticket}));
+      if (!r.ok) { unpaired('That ticket has expired or was already used. Make a new QR code on the PC.'); return; }
+      $('token-input').value = '';
+      const s = await api('/api/session'); // what this PC allows
+      welcome(s.ok ? await s.json() : {});
+    } catch { $('auth').hidden = false; show('auth-error', 'Cannot reach POP. Check that the phone is on the same Wi-Fi.'); }
+    finally { pairing = false; }
   }
-  function startSocket() {
-    if (!wantSocket() || socket) return;
-    const ws = new WebSocket('wss://' + location.host + '/api/ws');
-    socket = ws;
-    ws.onopen = () => { if (socket === ws) { setStatus('Secure LAN', 'up'); poll(); } };
-    ws.onmessage = e => {
-      if (socket !== ws) return;
-      clearTimeout(pending); pending = null;
-      try { render(JSON.parse(e.data)); delay = 1000; setStatus('Secure LAN', 'up'); }
-      catch { ws.close(); }
-    };
-    ws.onclose = () => {
-      if (socket !== ws) return;
-      socket = null; clearTimeout(pending); pending = null;
-      setStatus('Reconnecting', 'down'); schedule();
-    };
-    ws.onerror = () => { if (socket === ws) ws.close(); };
-  }
-  const workspaceGrid = document.querySelector('.workspace-grid');
-  const workspaceHint = workspaceGrid.parentElement.querySelector('.hint');
-  const workspaceButtons = [...workspaceGrid.querySelectorAll('button')];
-  const actionButtons = [...document.querySelectorAll('[data-action]')];
-  const powerButtons = [...document.querySelectorAll('[data-power]')];
-  const windowGrid = $('open-windows');
-  let windowSignature = '';
-  let commandBusy = false;
-  function desktopUnavailable(message) {
-    actionButtons.concat(powerButtons).forEach(b => b.disabled = true);
-    $('phone-atlas').disabled = true;
-    windowGrid.replaceChildren(); windowSignature = '';
-    $('atlas-list').hidden = true; $('atlas-list').replaceChildren();
-    workspaceButtons.forEach(b => { b.disabled = true; b.removeAttribute('aria-current'); b.style.borderColor = ''; });
-    workspaceHint.textContent = message;
-  }
-  async function desktop() {
-    if (!paired || !active() || activePage !== 'desktop' || desktopBusy) return;
-    desktopBusy = true;
-    try {
-      const r = await api('/api/desktop');
-      if (r.status === 401) return unpaired();
-      if (!r.ok) { if (r.status !== 429) desktopUnavailable('Hyprland session unavailable.'); return; }
-      const d = await r.json();
-      workspaceButtons.forEach((b,i) => {
-        const current = d.active === i+1;
-        const occupied = d.workspaces.find(w => w.id === i+1);
-        b.disabled = !d.can_switch;
-        b.setAttribute('aria-current', current ? 'true' : 'false');
-        b.style.borderColor = current ? '#c4b2ff' : '';
-        b.title = occupied ? occupied.windows + ' open windows' : 'No windows';
-      });
-      actionButtons.forEach(b => b.disabled = !d.can_control);
-      powerButtons.forEach(b => b.disabled = !d.can_power);
-      $('phone-atlas').disabled = !d.can_control;
-      $('control-hint').textContent = d.can_control ? (d.can_power ? 'Desktop and confirmed power controls enabled.' : 'Desktop controls enabled. Power disabled.') : 'Enable controls locally on the PC.';
-      const windows = Array.isArray(d.windows) ? d.windows : [];
-      const signature = JSON.stringify([d.can_control,windows]);
-      if (signature !== windowSignature) {
-        windowSignature = signature; windowGrid.replaceChildren();
-        windows.forEach(w => {
-          const button = document.createElement('button');
-          button.textContent = (w.focused ? '● ' : '') + w.class + (w.workspace == null ? '' : ' · ' + w.workspace);
-          button.disabled = !d.can_control;
-          button.addEventListener('click', () => command('/api/focus', {id:w.id}));
-          windowGrid.appendChild(button);
-        });
-      }
-      workspaceHint.textContent = 'Workspace ' + (d.active ?? '—') + ' · ' + d.client_count +
-        ' open applications/windows · ' + (d.can_switch ? 'Switching enabled' : 'Read-only');
-      setStatus('Secure LAN','up');
-    } catch { desktopUnavailable('Connection unavailable.'); setStatus('Reconnecting','down'); }
-    finally { desktopBusy = false; }
-  }
-  workspaceButtons.forEach((b,i) => b.addEventListener('click', async () => {
-    if (b.disabled || !paired || !active()) return;
-    try {
-      const r = await api('/api/workspace',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:i+1})});
-      if (r.status === 401) return unpaired();
-      if (!r.ok) { workspaceHint.textContent = 'Workspace switch unavailable.'; return; }
-      desktop();
-    } catch { desktopUnavailable('Connection unavailable.'); }
-  }));
-  async function command(path, data) {
-    if (commandBusy || !paired || !active() || activePage !== 'desktop') return;
-    commandBusy = true;
-    try {
-      const r = await api(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
-      if (r.status === 401) return unpaired();
-      $('control-hint').textContent = r.ok ? 'Action requested.' : 'Action unavailable or denied.';
-      if (r.ok) desktop();
-    } catch { desktopUnavailable('Connection unavailable.'); }
-    finally { commandBusy = false; }
-  }
-  actionButtons.forEach(b => b.addEventListener('click', () => {if (!b.disabled) command('/api/action',{id:b.dataset.action});}));
-  powerButtons.forEach(b => b.addEventListener('click', async () => {
-    if (b.disabled || commandBusy || !paired || !active() || activePage !== 'desktop') return;
-    commandBusy = true;
-    const action = b.dataset.power;
-    try {
-      const opts = data => ({method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
-      const r = await api('/api/power/prepare',opts({action}));
-      if (r.status === 401) return unpaired();
-      if (!r.ok) throw new Error();
-      const data = await r.json();
-      if (!window.confirm(action.toUpperCase() + ' your laptop? Unsaved work or connection may be interrupted.')) return;
-      if (!paired || !active() || activePage !== 'desktop') return;
-      const q = await api('/api/power/confirm',opts({action,challenge:data.challenge}));
-      if (q.status === 401) return unpaired();
-      $('control-hint').textContent = q.ok ? 'Power action requested.' : 'Confirmation expired or action denied.';
-    } catch { $('control-hint').textContent = 'Power request unavailable; check laptop before retrying.'; }
-    finally { commandBusy = false; }
-  }));
-  $('phone-atlas').addEventListener('click', async () => {
-    if ($('phone-atlas').disabled || !paired || !active()) return;
-    const list = $('atlas-list');
-    if (!list.hidden) {list.hidden = true; return;}
-    try {
-      const r = await api('/api/atlas');
-      if (r.status === 401) return unpaired();
-      if (!r.ok) throw new Error();
-      const data = await r.json();
-      if (!paired || !active() || activePage !== 'desktop') return;
-      list.replaceChildren();
-      for (const b of data.bindings) {
-        const p = document.createElement('p');
-        const mods = [[64,'Super'],[4,'Ctrl'],[8,'Alt'],[1,'Shift'],[2,'Caps'],[16,'Mod2'],[32,'Mod3'],[128,'Mod5']].filter(([mask]) => b.mods & mask).map(([,name]) => name);
-        p.textContent = [...mods,b.key].join(' + ') + ' — ' + b.action;
-        list.appendChild(p);
-      }
-      list.hidden = false;
-    } catch { $('control-hint').textContent = 'Shortcut Atlas unavailable.'; }
-  });
-  // Activity has no server-side timer. Only the visible tab asks for data.
-  let mediaBusy = false, statsBusy = false, mediaActionBusy = false;
-  let spectrum = null, heartbeat = null;
-  let activityGeneration = 0;
-  let nextStats = 0, nextMedia = 0;
-  const mediaButtons = [...document.querySelectorAll('[data-media]')];
-  const bars = [...document.querySelectorAll('.sound-bars span')];
-  const wantActivity = () => paired && active() && activePage === 'activity';
-  const duration = s => {
-    const m = Math.floor(s / 60);
-    return m >= 60 ? Math.floor(m / 60) + 'h ' + m % 60 + 'm' : m + 'm';
-  };
-  function stopSpectrum(message = 'Off · starts only on request') {
-    clearInterval(heartbeat); heartbeat = null;
-    if (spectrum) { const old = spectrum; spectrum = null; old.close(); }
-    bars.forEach(b => { b.style.height = '5px'; b.style.opacity = '.3'; });
-    show('spectrum-toggle', 'Start spectrum'); show('spectrum-hint', message);
-  }
-  function activityUnavailable(message) {
-    mediaButtons.forEach(b => b.disabled = true);
-    $('spectrum-toggle').disabled = true; stopSpectrum();
-    show('media-title', 'No active player'); show('media-detail', message);
-    show('today-screen', '—'); show('today-streak', '—');
-    show('screen-detail', 'Noctalia'); show('streak-detail', 'MAGELLAN cache');
-    $('activity-apps').replaceChildren(); show('activity-hint', message);
-  }
-  async function media(force = false) {
-    if (!wantActivity() || mediaBusy || (!force && Date.now() < nextMedia)) return;
-    mediaBusy = true; nextMedia = Date.now()+5000;
-    const generation = activityGeneration;
-    try {
-      const r = await api('/api/media');
-      if (!wantActivity() || generation !== activityGeneration) return;
-      if (r.status === 401) return unpaired();
-      if (r.status === 429) return;
-      if (!r.ok) { activityUnavailable('Activity disabled or unavailable.'); return; }
-      const d = await r.json();
-      if (!wantActivity() || generation !== activityGeneration) return;
-      const n = d.now;
-      show('media-title', n ? n.title || n.player : 'No active player');
-      show('media-detail', n ? [n.artist,n.player,n.status].filter(Boolean).join(' · ') : 'Open a player that supports MPRIS. Install playerctl if missing.');
-      mediaButtons.forEach(b => b.disabled = !d.can_control);
-      $('spectrum-toggle').disabled = false;
-      setStatus('Secure LAN','up');
-    } catch { if (wantActivity()) { activityUnavailable('Connection unavailable.'); setStatus('Reconnecting','down'); } }
-    finally { mediaBusy = false; }
-  }
-  async function productivity(force = false) {
-    if (!wantActivity() || statsBusy || (!force && Date.now()<nextStats)) return;
-    statsBusy = true; nextStats = Date.now()+30000;
-    const generation = activityGeneration;
-    try {
-      const r = await api('/api/activity');
-      if (!wantActivity() || generation !== activityGeneration) return;
-      if (r.status === 401) return unpaired();
-      if (r.status === 429) return;
-      if (!r.ok) { show('activity-hint','Activity disabled or unavailable.'); return; }
-      const d = await r.json();
-      if (!wantActivity() || generation !== activityGeneration) return;
-      show('today-screen', d.screen ? duration(d.screen.seconds) : '—');
-      show('screen-detail', d.screen ? 'Tracked active time' : 'Noctalia data unavailable');
-      show('today-streak', d.github && !d.github.stale ? (d.github.at_least ? '≥ ' : '') + d.github.days + 'd' : '—');
-      show('streak-detail', d.github ? (d.github.stale ? 'Stale · ' : 'Cached · ') + d.github.as_of : 'MAGELLAN cache unavailable');
-      const apps=$('activity-apps'); apps.replaceChildren();
-      for (const app of d.screen?.apps || []) {
-        const row=document.createElement('p'); row.textContent=app.name+' · '+duration(app.seconds); apps.appendChild(row);
-      }
-      show('activity-hint', d.date ? 'Desktop date · '+d.date : 'Desktop date unavailable');
-    } catch { if (wantActivity()) show('activity-hint','Connection unavailable.'); }
-    finally { statsBusy = false; }
-  }
-  mediaButtons.forEach(b => b.addEventListener('click', async () => {
-    if (b.disabled || mediaActionBusy || !wantActivity()) return;
-    mediaActionBusy=true;
-    try {
-      const r=await api('/api/media/action',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:b.dataset.media})});
-      if (r.status===401) return unpaired();
-      show('media-detail',r.ok?'Action requested.':'Player unavailable or action denied.');
-      nextMedia=0;
-    } catch {show('media-detail','Connection unavailable.');}
-    finally {mediaActionBusy=false;}
-  }));
-  $('spectrum-toggle').addEventListener('click', () => {
-    if (!wantActivity() || $('spectrum-toggle').disabled) return;
-    if (spectrum) { stopSpectrum(); return; }
-    const ws = new WebSocket('wss://'+location.host+'/api/spectrum');
-    spectrum=ws; show('spectrum-toggle','Stop spectrum'); show('spectrum-hint','Connecting…');
-    const ping=()=>{if(spectrum===ws && wantActivity() && ws.readyState===WebSocket.OPEN)ws.send('spectrum');};
-    ws.onopen=()=>{if(spectrum!==ws)return;ping();heartbeat=setInterval(ping,2500);};
-    ws.onmessage=e=>{
-      if (spectrum!==ws || !wantActivity()) return;
-      try {
-        const d=JSON.parse(e.data);
-        if (d.error) {stopSpectrum(d.error);return;}
-        if (!Array.isArray(d.bars)||d.bars.length!==16) {stopSpectrum('Invalid spectrum frame');return;}
-        bars.forEach((b,i)=>{const n=fraction(d.bars[i]);b.style.height=(5+n*.65)+'px';b.style.opacity=String(.3+n*.007);});
-        show('spectrum-hint','Live · 10 FPS');
-      } catch {stopSpectrum('Spectrum unavailable');}
-    };
-    ws.onclose=()=>{if(spectrum===ws)stopSpectrum('Spectrum stopped · tap to retry');};
-    ws.onerror=()=>{if(spectrum===ws)stopSpectrum('Spectrum unavailable · tap to retry');};
-  });
-  async function refresh() {
-    if (!active()) { stopSocket(); stopSpectrum(); activityGeneration++; return; }
-    if (!paired && $('auth').hidden) { if (await checkSession()) return refresh(); if ($('auth').hidden) schedule(); return; }
-    if (wantSocket()) startSocket();
-    else { stopSocket(); if (paired && activePage === 'desktop') desktop(); if (wantActivity()) {media();productivity();} }
-  }
-  function nav(page) {
-    if (!$(`page-${page}`)) return;
-    if (activePage !== page) { activityGeneration++; stopSpectrum(); nextMedia=0; nextStats=0; }
-    activePage = page;
-    for (const el of document.querySelectorAll('.page')) {
-      el.classList.toggle('selected', el.id === `page-${page}`);
-      el.hidden = el.id !== `page-${page}`;
-    }
-    for (const b of document.querySelectorAll('.tab')) {
-      const selected = b.dataset.page === page;
-      b.classList.toggle('selected', selected);
-      b.setAttribute('aria-pressed', String(selected));
-    }
-    refresh();
-  }
-  async function connect(value) {
-    if (busy) return;
-    if (!/^[0-9a-fA-F]{64}$/.test(value)) {
-      show('auth-error', 'Enter the 64-character one-time pairing ticket.'); return;
-    }
-    busy = true;
-    try {
-      const r = await api('/api/pair',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ticket:value})});
-      if (!r.ok) { unpaired('Pairing ticket expired or already used. Request a fresh QR on the PC.'); return; }
-      paired = true; $('token-input').value = ''; $('auth').hidden = true;
-      show('auth-error',''); setStatus('Connecting'); refresh();
-    } catch { show('auth-error','Cannot reach POP over trusted HTTPS.'); }
-    finally { busy = false; }
-  }
-  const marks = $('tick-marks');
-  for (let i = 0; i < 60; i++) {
-    const theta = i * Math.PI / 30;
-    const start = i % 5 === 0 ? 88 : 92;
-    const el = document.createElementNS('http://www.w3.org/2000/svg', 'line');
-    el.setAttribute('x1', 110 + Math.sin(theta) * start);
-    el.setAttribute('y1', 110 - Math.cos(theta) * start);
-    el.setAttribute('x2', 110 + Math.sin(theta) * 99);
-    el.setAttribute('y2', 110 - Math.cos(theta) * 99);
-    el.setAttribute('stroke', i % 5 === 0 ? '#c4b2ff' : '#536077');
-    el.setAttribute('stroke-width', i % 5 === 0 ? '1.3' : '.65');
-    marks.appendChild(el);
-  }
-  document.querySelectorAll('.tab').forEach(el => el.addEventListener('click', () => nav(el.dataset.page)));
-  $('connect').addEventListener('click', () => connect($('token-input').value.trim()));
-  $('token-input').addEventListener('keydown', e => { if (e.key === 'Enter') connect(e.target.value.trim()); });
-  $('fullscreen').addEventListener('click', async () => {
-    if (!document.fullscreenElement) {
-      try { await document.documentElement.requestFullscreen(); } catch {}
-      try { await screen.orientation.lock('landscape'); } catch {}
-    } else {
-      try { await document.exitFullscreen(); } catch {}
-    }
-  });
-  async function boot() {
-    try { sessionStorage.removeItem('pop-token'); } catch {} // v0.1 credentials no longer accepted
-    const fragment = location.hash.slice(1);
-    if (location.hash) history.replaceState(null, '', location.pathname);
-    if (location.protocol !== 'https:') { unpaired('POP requires trusted HTTPS.'); return; }
-    if (/^[0-9a-fA-F]{64}$/.test(fragment)) await connect(fragment);
-    else if (await checkSession()) refresh();
-    else if ($('auth').hidden) schedule();
-  }
-  clock(); setInterval(clock, 1000);
-  setInterval(() => { if (active()) { poll(); desktop(); media(); productivity(); } },2500);
-  document.addEventListener('visibilitychange', refresh);
-  window.addEventListener('pagehide', () => {stopSocket(); stopSpectrum(); activityGeneration++;});
-  window.addEventListener('pageshow', refresh);
-  boot();
-  let installPrompt = null;
-  let swState = 'not registered';
-  const installButton = $('install-app');
-  if (matchMedia('(display-mode: standalone)').matches) installButton.hidden = true;
-  window.addEventListener('beforeinstallprompt', e => {
-    e.preventDefault(); installPrompt = e; installButton.textContent = 'Install app';
-  });
-  window.addEventListener('appinstalled', () => {installPrompt = null; installButton.hidden = true;});
-  installButton.addEventListener('click', async () => {
-    if (installPrompt) {
-      const prompt = installPrompt; installPrompt = null;
-      try {await prompt.prompt(); await prompt.userChoice;} catch {}
+
+  // ---- Live numbers (home and performance) ---------------------------------------
+  let socket = null, asked = 0;
+  const wantSocket = () => on('home') || on('perf');
+  function stopSocket() { asked = 0; if (socket) { const s = socket; socket = null; s.close(); } }
+  function metrics() {
+    if (!wantSocket()) return stopSocket();
+    if (!socket) {
+      if (Date.now() < retryAt) return;
+      const s = socket = new WebSocket('wss://' + location.host + '/api/ws');
+      s.onopen = () => { if (socket === s) metrics(); };
+      s.onmessage = e => { if (socket !== s) return; asked = 0; wait = 1000; online(true); try { render(JSON.parse(e.data)); } catch { s.close(); } };
+      s.onclose = () => {
+        if (socket !== s) return;
+        socket = null; asked = 0; online(false); retryAt = Date.now() + wait; wait = Math.min(wait * 2, 15000);
+        setTimeout(() => api('/api/session').catch(() => {}), 300); // notices a removed pairing
+      };
       return;
     }
-    alert('Secure context: ' + window.isSecureContext + '\nService worker: ' + swState + '\nInstall prompt: not offered by browser\nUse browser menu > Add to Home screen / Install app if available. Otherwise bookmark POP and use fullscreen. Do not bypass TLS warnings.');
+    if (socket.readyState !== WebSocket.OPEN) return;
+    if (asked) { if (Date.now() - asked > 6000) socket.close(); return; }
+    asked = Date.now(); socket.send('metrics');
+  }
+  function render(d) {
+    const ram = d.ram_total_mib > 0 ? d.ram_used_mib / d.ram_total_mib * 100 : -1;
+    for (const [id, v] of [['cpu',d.cpu],['ram',ram],['gpu',d.amd_gpu],['battery',d.battery]]) { show(id, percent(v)); fill($(id + '-bar'), v / 100); }
+    show('temp', d.cpu_temp_available ? Math.round(d.cpu_temp) + '°C' : '--');
+    show('down', rate(d.net_down_bps)); show('up', rate(d.net_up_bps));
+    show('p-ram-sub', d.ram_total_mib > 0 ? (d.ram_used_mib / 1024).toFixed(1) + ' of ' + (d.ram_total_mib / 1024).toFixed(1) + ' GB' : '');
+    for (const [id, v] of [['cpu',d.cpu],['ram',ram]]) {
+      show('p-' + id, v < 0 ? '--' : String(Math.round(v)));
+      const cols = $('p-' + id + '-grid').children, k = v > 0 ? Math.max(1, Math.round(v / 100 * cols.length)) : 0;
+      for (let i = 0; i < cols.length; i++) if (cols[i].lit !== (i < k)) { cols[i].lit = i < k; for (const c of cols[i].children) c.className = i < k ? 'on' : ''; }
+    }
+  }
+
+  // ---- Home: lock and restart ---------------------------------------------------
+  let sure = null, sureTimer = 0;
+  function say(text, ms = 3000) { clearTimeout(sureTimer); show('ask', text); if (text) sureTimer = setTimeout(disarm, ms); }
+  function disarm() { clearTimeout(sureTimer); sure = null; $('restart').classList.remove('sure'); show('ask', ''); }
+  $('lock').addEventListener('click', async () => {
+    disarm();
+    if (!can.control) return say('Turn on controls on the PC');
+    const r = await send('/api/action', {id:'lock'});
+    say(r && r.ok ? 'Locked' : 'Could not lock');
   });
-  if (window.isSecureContext && "serviceWorker" in navigator) {
-    navigator.serviceWorker.register("/sw.js").then(() => {swState = 'registered'; navigator.serviceWorker.ready.then(() => {swState = 'active';});}).catch(() => {swState = 'registration failed';});
-  } else swState = 'unavailable';
+  $('restart').addEventListener('click', async () => {
+    if (!can.power) { disarm(); return say('Turn on power control on the PC'); }
+    if (!sure) {
+      sure = {at:Infinity};
+      const r = await send('/api/power/prepare', {action:'restart'});
+      if (!sure) return;
+      if (!r || !r.ok) { disarm(); return say('Could not ask the PC'); }
+      sure = {at:Date.now(), challenge:(await r.json()).challenge};
+      $('restart').classList.add('sure'); say('Tap again to restart', 5000);
+    } else if (Date.now() - sure.at > 500) { // an accidental double tap is not a yes
+      const challenge = sure.challenge; disarm();
+      const r = await send('/api/power/confirm', {action:'restart',challenge});
+      say(r && r.ok ? 'Restarting' : 'Restart was refused', 8000);
+    }
+  });
+
+  // ---- Workspaces ----------------------------------------------------------------
+  const spaces = all('#spaces button'), launch = all('[data-action]');
+  function desktop(d) {
+    spaces.forEach((b, i) => {
+      const w = d && d.workspaces.find(w => w.id === i + 1);
+      b.className = d && d.active === i + 1 ? 'here' : w && w.windows ? 'used' : '';
+      b.disabled = !d || !d.can_switch;
+    });
+    launch.forEach(b => { b.disabled = !d || !d.can_control; });
+    const list = d ? d.windows : [], key = d ? JSON.stringify([d.can_control, list]) : 'off', root = $('windows');
+    if (root.key === key) return;
+    root.key = key;
+    root.replaceChildren(...list.map(w => {
+      const b = el('button', w.focused ? 'here' : '');
+      b.append(el('i'), el('span', '', w.name || w.class), el('b', '', w.workspace > 0 ? String(w.workspace) : ''));
+      b.addEventListener('click', async () => { await send('/api/focus', {id:w.id}); soon('/api/desktop'); });
+      return b;
+    }));
+    if (!list.length) root.append(el('p', '', !d ? 'Desktop not available' : d.can_control ? 'Nothing open' : 'Turn on controls on the PC'));
+  }
+  const soon = (path, ms = 600) => { due[path] = Date.now() + ms; setTimeout(tick, ms + 20); };
+  spaces.forEach((b, i) => b.addEventListener('click', async () => { await send('/api/workspace', {id:i + 1}); soon('/api/desktop'); }));
+  launch.forEach(b => b.addEventListener('click', async () => {
+    const r = await send('/api/action', {id:b.dataset.action});
+    if (r && r.ok) { b.classList.add('sent'); setTimeout(() => b.classList.remove('sent'), 700); }
+    soon('/api/desktop', 900);
+  }));
+
+  // ---- Today ------------------------------------------------------------------------
+  function activity(d) {
+    const s = d && d.screen, g = d && d.github;
+    show('screen', s ? time(s.seconds) : '--');
+    if (s) { const m = Math.floor(s.seconds / 60); number('today-screen', m >= 60 ? [[String(Math.floor(m / 60)),'h'],[String(m % 60).padStart(2,'0'),'m']] : [[String(m),'m']]); }
+    else number('today-screen', [['--','']]);
+    appRows($('today-apps'), s ? s.apps.map(a => ({name:a.name, part:a.seconds, text:time(a.seconds)})) : [], 22);
+    number('today-streak', g && !g.stale ? [[g.days + (g.at_least ? '+' : ''), g.days === 1 ? 'day' : 'days']] : [['--','']]);
+    show('year-note', !g ? 'No GitHub data on the PC' : g.stale ? 'Last update ' + g.as_of : 'Last 3 months');
+    const [y, m, day] = (d && d.date || '').split('-').map(Number), week = y ? new Date(y, m - 1, day).getDay() : 6;
+    all('#year u').forEach((u, w) => [...u.children].forEach((c, n) => {
+      const ago = (12 - w) * 7 + week - n, v = g && g.recent ? g.recent[ago] || 0 : 0;
+      c.className = ago < 0 ? 'none' : 'v' + Math.min(4, v) + (ago === 0 ? ' today' : '');
+    }));
+  }
+
+  // ---- Performance: tap a side to open it -----------------------------------------
+  const perf = $('perf');
+  function openSide(id) {
+    const now = perf.dataset.open === id ? '' : id;
+    if (now) perf.dataset.open = now; else delete perf.dataset.open;
+    for (const s of ['cpu','ram']) $('side-' + s).setAttribute('aria-expanded', String(s === now));
+    if (now) { due['/api/usage/' + now] = 0; tick(); }
+  }
+  for (const s of ['cpu','ram']) $('side-' + s).addEventListener('click', () => openSide(s));
+  const usage = id => d => {
+    const text = id === 'cpu' ? v => v.toFixed(1) + '%' : size;
+    appRows($('p-' + id + '-apps'), d ? [...d.apps, {name:'Others', value:d.others}].map(a => ({name:a.name, part:a.value, text:text(a.value)})) : [], 30);
+  };
+
+  // ---- Music -------------------------------------------------------------------------
+  let song = null, lines = [], current = -1, sound = null, beat = 0;
+  const place = () => song ? Math.min(song.length || Infinity, song.position + (song.playing ? (performance.now() - song.at) / 1000 : 0)) : 0;
+  function media(d) {
+    const n = d && d.now, key = n ? n.title + '\n' + n.artist : '';
+    if (!song || song.key !== key) { lines = []; current = -1; $('lines').replaceChildren(); $('music').classList.remove('words'); due['/api/lyrics'] = 0; }
+    song = n ? {key, playing:n.status === 'Playing', position:n.position || 0, timed:n.position != null, length:n.length || 0, at:performance.now()} : null;
+    show('song', n ? n.title.replace(/\s*[([][^)\]]*[)\]]/g, '').trim() || n.title || n.player : 'Nothing playing'); show('artist', n ? n.artist : '');
+    all('[data-media]').forEach(b => { b.disabled = !d || !d.can_control; });
+    $('play').classList.toggle('playing', !!song && song.playing);
+    progress();
+    if (song && song.timed && n.title) pull('/api/lyrics', 3600e3, ['music'], words, 18000);
+  }
+  function words(d) {
+    if (!d) { due['/api/lyrics'] = Date.now() + 60000; return; } // service unreachable: try again in a minute
+    if (!song || d.title !== song.key.split('\n')[0]) { due['/api/lyrics'] = 0; return; }
+    lines = d.lines; current = -1;
+    $('lines').replaceChildren(...lines.map(l => el('p', '', l[1])));
+    $('music').classList.toggle('words', lines.length > 0); progress();
+  }
+  function progress() {
+    const at = place(), known = song && song.timed && song.length > 0;
+    show('song-at', known ? clockTime(at) : ''); show('song-len', known ? clockTime(song.length) : '');
+    fill($('song-bar'), known ? at / song.length : 0);
+    if (!lines.length) return;
+    let i = -1; while (i + 1 < lines.length && lines[i + 1][0] <= at + .15) i++;
+    if (i === current) return;
+    current = i; const list = $('lines').children;
+    for (let j = 0; j < list.length; j++) list[j].className = j === i ? 'cur' : Math.abs(j - i) === 1 ? 'near' : '';
+    const p = list[Math.max(0, i)];
+    $('lines').style.transform = 'translateY(' + (159 - p.offsetTop - p.offsetHeight / 2) + 'px)';
+  }
+  all('[data-media]').forEach(b => b.addEventListener('click', async () => {
+    const r = await send('/api/media/action', {id:b.dataset.media});
+    if (r && r.ok && song && b.id === 'play') { song.position = place(); song.at = performance.now(); song.playing = !song.playing; b.classList.toggle('playing', song.playing); }
+    soon('/api/media', 800);
+  }));
+  const columns = [...$('sound').children];
+  const level = (c, n) => { if (c.lit !== n) { c.lit = n; [...c.children].forEach((e, j) => { e.className = j < n ? 'on' : ''; }); } };
+  function stopSound() {
+    clearInterval(beat); if (sound) { const s = sound; sound = null; s.close(); }
+    columns.forEach(c => level(c, 0));
+  }
+  $('sound').addEventListener('click', () => {
+    if (sound) return stopSound();
+    if (!on('music') || !can.control) return;
+    const s = sound = new WebSocket('wss://' + location.host + '/api/spectrum');
+    const ping = () => { if (sound === s && s.readyState === WebSocket.OPEN) s.send('spectrum'); };
+    s.onopen = () => { ping(); beat = setInterval(ping, 2500); };
+    s.onmessage = e => {
+      if (sound !== s) return;
+      try { const d = JSON.parse(e.data); if (!Array.isArray(d.bars)) throw 0; columns.forEach((c, i) => level(c, Math.round((d.bars[i] || 0) / 100 * 8))); } catch { stopSound(); }
+    };
+    s.onclose = () => { if (sound === s) stopSound(); };
+  });
+
+  // ---- One timer for everything; only the open page asks the PC ----------------------
+  function tick() {
+    if (!visible()) return;
+    if (!paired) return void check();
+    metrics();
+    pull('/api/activity', page === 'home' ? 60000 : 30000, ['home','today'], activity);
+    pull('/api/desktop', 2400, ['desktop'], desktop);
+    pull('/api/media', 4900, ['music'], media);
+    const open = perf.dataset.open;
+    if (open) pull('/api/usage/' + open, open === 'cpu' ? 2400 : 4900, ['perf'], usage(open));
+  }
+  function refresh() {
+    $('page-home').classList.toggle('live', visible() && page === 'home');
+    if (!visible() || page !== 'music') stopSound();
+    if (!wantSocket()) stopSocket();
+    if (page !== 'home') disarm();
+    stay(); tick();
+  }
+  setInterval(tick, 2500);
+  setInterval(() => { if (on('music') && song && song.playing) progress(); }, 250);
+  const deck = $('deck');
+  let settle = 0;
+  deck.addEventListener('scroll', () => {
+    clearTimeout(settle);
+    settle = setTimeout(() => {
+      const p = names[Math.round(deck.scrollLeft / deck.clientWidth)];
+      if (p && p !== page) { page = p; if (p !== 'home') due['/api/' + {desktop:'desktop',music:'media'}[p]] = 0; refresh(); }
+    }, 80);
+  }, {passive:true});
+
+  // ---- Screen: size, clock, staying awake, and protecting the OLED ----------------------
+  const root = document.documentElement.style;
+  function fit() {
+    root.setProperty('--s', Math.min(innerWidth / 892, innerHeight / 412).toFixed(4));
+    deck.scrollLeft = names.indexOf(page) * deck.clientWidth;
+  }
+  let minute = -1;
+  function clock() {
+    const d = new Date(); if (d.getMinutes() === minute) return;
+    minute = d.getMinutes();
+    const h = String(d.getHours()).padStart(2, '0'), m = String(minute).padStart(2, '0');
+    show('hh', h); show('mm', m); all('.now').forEach(e => { e.textContent = h + ':' + m; });
+    show('date', d.toLocaleDateString('en-GB', {weekday:'long'}) + ', ' + d.toLocaleDateString('en-GB', {day:'numeric',month:'long'}));
+    // Nudge everything by a few pixels so a screen that is always on does not burn in.
+    root.setProperty('--dx', [0,2,3,2,0,-2,-3,-2][minute % 8] + 'px'); root.setProperty('--dy', [0,1,0,-1][minute % 4] + 'px');
+  }
+  let awake = null;
+  async function stay() {
+    if (!navigator.wakeLock || awake || !visible() || !paired) return;
+    try { awake = await navigator.wakeLock.request('screen'); awake.addEventListener('release', () => { awake = null; }); } catch { awake = null; }
+  }
+  $('clock').addEventListener('click', async () => {
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else { await document.documentElement.requestFullscreen({navigationUI:'hide'}); await screen.orientation.lock('landscape'); }
+    } catch {}
+  });
+  $('connect').addEventListener('click', () => pair($('token-input').value.trim()));
+  $('token-input').addEventListener('keydown', e => { if (e.key === 'Enter') pair(e.target.value.trim()); });
+  addEventListener('resize', fit);
+  document.addEventListener('visibilitychange', refresh);
+  addEventListener('pagehide', () => { stopSocket(); stopSound(); });
+  addEventListener('pageshow', refresh);
+  setInterval(clock, 1000); clock(); fit();
+  const ticket = location.hash.slice(1);
+  if (location.hash) history.replaceState(null, '', location.pathname);
+  if (location.protocol !== 'https:') unpaired('POP needs its trusted HTTPS address.');
+  else if (/^[0-9a-fA-F]{64}$/.test(ticket)) pair(ticket);
+  else check();
+  if (isSecureContext && 'serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 })();

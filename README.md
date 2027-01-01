@@ -2,7 +2,31 @@
 
 Lightweight LAN companion for Hyprland. Landscape Android browser, native Linux daemon. Separate from MAGELLAN. PhoneBox is not modified.
 
-## v0.4 (development candidate)
+## v0.5 (development candidate)
+
+New phone interface: five pages on pure black in neon purple, one swipe apart.
+
+| Page | What it shows |
+| --- | --- |
+| Home | MAGELLAN logo, time, date, CPU, memory, graphics, battery, screen time, lock and restart |
+| Workspaces | Workspaces 1-10, open applications, quick launch |
+| Today | Screen time by application, GitHub streak and the last 13 weeks |
+| Performance | CPU and RAM; tap one to see usage by application |
+| Music | Player, sound bars and timed lyrics when the song has them |
+
+Swipe to change page. Tap the clock for full screen. Tap the sound bars to
+start or stop them. Restart needs two taps and the `power` control mode.
+Suspend, shutdown and the on-phone shortcut list are no longer in the
+interface; their API routes are unchanged.
+
+**Lyrics use the internet.** When the music page is open, POP sends the title
+and artist of the current song to [LRCLIB](https://lrclib.net), once per song,
+using the local `curl`. Nothing else in POP contacts the internet. Without
+`curl` or a connection the player simply stays in the centre.
+
+Details and measurements: [architecture](docs/ARCHITECTURE.md#v05-phone-interface-and-app-usage).
+
+## v0.4 (historical development candidate)
 
 Activity tab: on-demand MPRIS playback status and controls (playerctl),
 optional 16-band CAVA output spectrum, Noctalia screen time and cached

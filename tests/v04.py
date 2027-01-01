@@ -59,7 +59,7 @@ while True:
             trial.stop();trial.start("--enable-desktop-controls")
             assert trial.request("GET","/api/session",cookie)[0]==200
             code,_,data=trial.request("GET","/api/activity",cookie);assert code==200
-            d=json.loads(data);assert d["screen"]["seconds"]==1440 and d["screen"]["apps"][0]["name"]=="fake-app"
+            d=json.loads(data);assert d["screen"]["seconds"]==1440 and d["screen"]["apps"][0]["name"]=="Fake-app"
             assert d["github"]["days"]==2 and not d["github"]["today_active"]
             code,_,data=trial.request("GET","/api/media",cookie);assert code==200
             d=json.loads(data);assert d["now"]["title"]=="Mock Song" and d["can_control"]

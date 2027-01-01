@@ -61,7 +61,7 @@ fn window(v:&Value)->Option<Value>{
     if v["mapped"].as_bool()!=Some(true)||v["hidden"].as_bool()==Some(true){return None}
     let address=v["address"].as_str().filter(|a|valid_address(a))?;
     let label=v["class"].as_str().unwrap_or("Application").chars().take(80).collect::<String>();
-    Some(json!({"id":address,"class":label,"workspace":v["workspace"]["id"].as_i64(),"focused":v["focusHistoryID"].as_i64()==Some(0)}))
+    Some(json!({"id":address,"class":label,"name":crate::names::friendly(&label),"workspace":v["workspace"]["id"].as_i64(),"focused":v["focusHistoryID"].as_i64()==Some(0)}))
 }
 async fn dispatch(cmd:&str)->io::Result<()>{
     let r=ipc(cmd).await?;

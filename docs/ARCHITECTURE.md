@@ -89,3 +89,33 @@ and a 7-second client lease also ends capture on network loss. No new Rust
 libraries or permanent processes, and no changes to MAGELLAN or PhoneBox.
 Physical audio, resource usage and Android UI still need owner validation.
 See [ACTIVITY.md](ACTIVITY.md).
+
+## v0.5 phone interface and app usage
+
+`web/` is five full-screen sections in a native scroll-snap row, each drawn on
+an 892 x 412 stage scaled to the phone. One 2.5 s timer asks only for the data
+of the page that is open; a hidden browser asks for nothing. The moving parts
+of the logo are separate layers, so the phone composites them instead of
+redrawing the picture. The layout shifts by up to 3 px each minute against OLED
+burn-in, and the page holds a screen wake lock while it is visible.
+
+New authenticated GET routes, all behind the local desktop-controls opt-in:
+
+- `/api/usage/cpu`, `/api/usage/ram`: top five applications and the remainder.
+  Read from `/proc` on a blocking thread, only while that side is open on the
+  phone. Program names and totals only, never command lines or window titles.
+  Memory is PSS for the user's processes of 16 MiB or more, resident minus
+  shared for the rest. "System" is anything whose program cannot be read.
+- `/api/lyrics`: timed lyrics for the song playing on the PC. The phone cannot
+  supply the search. A fixed `curl` argument list (HTTPS only, no redirects,
+  6 s, 768 KiB) queries LRCLIB with percent-encoded title and artist. Only a
+  recording within 4 s of the same length is accepted. The last song is kept
+  in memory; failed connections are not.
+
+`/api/media` adds position and length, `/api/activity` adds 97 days of cached
+GitHub levels, `/api/session` adds what the PC allows and its thread count, and
+`/api/desktop` adds a friendly application name. Application names are merged
+(for example `google-chrome` and `chrome`). A failed `accept` no longer ends
+the service, and a late session check can no longer undo a fresh pairing.
+
+Night light has no readable state in Noctalia, so its icon only confirms a tap.
