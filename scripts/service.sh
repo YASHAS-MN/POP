@@ -114,8 +114,17 @@ PY
       openssl verify -CAfile "$state/tls/ca.crt" -verify_ip "$ip" -purpose sslserver "$state/tls/server.pem" >/dev/null || { echo 'Run service.sh refresh before IP pairing.' >&2; exit 1; }
       url="https://$ip:8733/#${url##*#}"
     fi
+    token=${url##*#}
+    [[ $token =~ ^[0-9a-f]{64}$ ]] || { echo 'Invalid ticket.' >&2; exit 1; }
+    printf 'Server address: %s\nPairing code (8 digits, five attempts): %08d\n' "${url%%#*}" "$((16#${token:0:8} % 100000000))"
     printf 'Private one-time pairing QR (expires in 5 minutes):\n%s\n' "$url"
     printf '%s' "$url" | qrencode -t ANSIUTF8
+    ;;
+  revoke)
+    load
+    systemctl --user is-active --quiet pop.service
+    systemctl --user kill --kill-who=main --signal=USR2 pop.service
+    echo 'Revocation requested; pair again only when needed.'
     ;;
   uninstall)
     load
@@ -129,5 +138,5 @@ PY
     rm -f -- "$state/pair-url" "$state/managed-ready"
     echo 'Service removed. Existing CA and paired session retained; firewall and other applications untouched.'
     ;;
-  *) echo 'Usage: service.sh install INTERFACE [DNS_HOSTNAME] | status | doctor | controls off|desktop|power | start | stop | restart | refresh | pair [--ip] | uninstall'; exit 1 ;;
+  *) echo 'Usage: service.sh install INTERFACE [DNS_HOSTNAME] | status | doctor | controls off|desktop|power | start | stop | restart | refresh | pair [--ip] | revoke | uninstall'; exit 1 ;;
 esac

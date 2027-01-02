@@ -40,6 +40,7 @@ class MainActivity : Activity() {
     @Volatile private var server: ServerAddress? = null
     private var failed = false
     private var resumed = false
+    private val updates by lazy { Updates(this) }
     private val preferences by lazy { getSharedPreferences("pop_connection", MODE_PRIVATE) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -124,7 +125,7 @@ class MainActivity : Activity() {
                 javaScriptCanOpenWindowsAutomatically = false
                 setSupportMultipleWindows(false)
                 setGeolocationEnabled(false)
-                userAgentString += " POPAndroid/1.0"
+                userAgentString += " POPAndroid/1.0-rc2"
                 cacheMode = WebSettings.LOAD_DEFAULT
             }
             CookieManager.getInstance().setAcceptCookie(true)
@@ -246,11 +247,18 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(32, 8, 32, 0)
             addView(TextView(this@MainActivity).apply {
-                text = "Enter your local HTTPS address or paste the one-time pairing link from your PC."
+                text = "Enter your PC address, then use its 8-digit pairing code. Full pairing links also work."
             })
             addView(edit)
+            addView(Button(this@MainActivity).apply {
+                text = "Check for updates"
+                setOnClickListener {
+                    dialog?.dismiss()
+                    server?.let { updates.check(it.origin) }
+                }
+            })
         }
-        val d = AlertDialog.Builder(this).setTitle("Connect to POP")
+        val d = AlertDialog.Builder(this).setTitle("POP 1.0.0-rc.2")
             .setView(content)
             .setPositiveButton("Connect", null)
             .setNegativeButton("Cancel", null)

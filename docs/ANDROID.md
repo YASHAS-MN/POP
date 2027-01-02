@@ -2,7 +2,7 @@
 
 This is a minimal Android 8+ wrapper for the current POP PC interface.
 The Linux service is still required. Android uses its installed system WebView.
-No app background service, camera, storage, notification or location permission.
+No app background service, camera, storage, notification or location permission. RC2 adds the Android user-approved install permission for rolling updates.
 
 ## Install and pair
 
@@ -41,7 +41,7 @@ authenticate a matching allowed hostname. The wrapper rejects all SSL errors;
 the server separately verifies Host/Origin and accepts only authenticated
 requests. Use a trusted LAN and remove the POP user CA when no longer needed.
 
-## Test package and build
+## RC1 test package and build (historical)
 
 The CI artifact is a non-debuggable APK with separate package ID
 `io.github.yashasmn.pop.test`, signed with a **disposable** CI key generated
@@ -78,3 +78,37 @@ loss/reconnect; PC offline/retry; no ongoing requests while app backgrounded;
 all five pages and lock/music/workspaces; then owner-only actual shutdown
 and reboot after saving work. Keep an eye on Android battery/RAM/thermal and
 Linux idle PSS/CPU. Never publish as stable until these pass.
+
+## RC2 rolling channel
+
+The permanently signed channel uses package `io.github.yashasmn.pop`. In
+contrast, the disposable CI test channel uses `io.github.yashasmn.pop.test`
+and cannot update the previous RC1 test APK in place. Install the permanent
+channel once, pair again once, then future APK updates retain WebView data.
+Run `bash scripts/android-signing.sh` once as the repository owner (requires
+GitHub CLI authenticated with repository secret permission, keytool and
+OpenSSL). It generates the owner-controlled key locally, stores only encrypted
+GitHub Actions secrets remotely, and never prints the password. Back up the
+local private key and password offline. Do not overwrite or rotate casually.
+Never expose the key to PR builds. Re-run Android CI after provisioning.
+
+After each successful permanent-channel Android build, on the PC with the
+matching clean checkout and installed POP service, run
+`bash scripts/android-update.sh`. This verifies the exact CI artifact's
+commit and checksum before atomically staging a private APK in POP state.
+The phone's Back menu has **Check for updates**. It downloads only on request
+over the configured HTTPS origin with the existing authenticated cookie,
+limits the APK to 2 MiB, checks the package, signer and increasing version
+code, and launches the Android installer only after user approval. Android
+may require enabling installation from POP once. No update service, polling,
+GitHub login on the phone, or new server listener. Increment versionCode for
+each new native update. GUI-only changes still need no APK update.
+
+Pairing now supports an 8-digit one-time code shown by `service.sh pair`
+or `pair --ip`, five attempts per ticket, five-minute expiry. Full QR links
+still work. Session hashes no longer expire on the server; previously valid
+sessions migrate on a successful session check. Cookies renew on session
+checks with a 400-day maximum age (browser-managed expiry); if the device is
+unused for longer or app data is cleared, pair again. A different origin has
+a different cookie. Explicitly revoke with `bash scripts/service.sh revoke`.
+One paired client at a time; successful re-pairing replaces the previous one.

@@ -39,8 +39,10 @@ const init=`(()=>{window.__power=[];window.__hits=[];const f=window.fetch;window
  await p.tap('#sound');await p.waitForTimeout(700);const lit=await p.locator('#sound i.on').count();await p.tap('#sound');await p.waitForTimeout(200);ok('sound bars start and stop',lit>10&&await p.locator('#sound i.on').count()===0);
  await p.tap('#play');await p.waitForTimeout(300);ok('play button',!(await p.getAttribute('#play','class')).includes('playing'));
  const filled=()=>p.evaluate(`(()=>{const d=document.getElementById('deck'),s=d.children[Math.round(d.scrollLeft/d.clientWidth)].querySelector('.stage').getBoundingClientRect();return Math.abs(s.width-d.clientWidth)<1&&Math.abs(s.height-d.clientHeight)<1})()`);
- await p.setViewportSize({width:1000,height:360});await p.waitForTimeout(400);ok('wide landscape fills viewport',await filled());await shot('wide');
+ const within=selector=>p.evaluate(`(()=>{const d=document.getElementById('deck').getBoundingClientRect(),s=document.querySelector('${selector}').getBoundingClientRect();return s.left>=d.left-4&&s.right<=d.right+4&&s.top>=d.top-4&&s.bottom<=d.bottom+4&&s.width>20&&s.height>20})()`);
+ await p.setViewportSize({width:1000,height:360});await p.waitForTimeout(400);ok('wide landscape fills viewport',await filled());ok('music controls fit',await within('.keys'));await shot('wide');
  await p.setViewportSize({width:740,height:360});await p.waitForTimeout(400);ok('keeps page after resize',await p.evaluate('Math.round(deck.scrollLeft/deck.clientWidth)')===4);ok('taller landscape fills viewport',await filled());await shot('small');
+ await p.evaluate("document.getElementById('music').classList.remove('words')");ok('no-lyrics player uses most available width',await p.evaluate('document.querySelector(".player").getBoundingClientRect().width>deck.clientWidth*.75'));
  await p.setViewportSize({width:412,height:892});await p.waitForTimeout(300);await shot('portrait');
  ok('no browser errors',bad.length===0);if(bad.length)console.log([...new Set(bad)].join('\n'));
  await b.close();process.exit(failed?1:0);

@@ -24,36 +24,67 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
-      - name: Unit tests, lint, build
+      - name: Select isolated test or owner-signed rolling channel
+        id: channel
+        env:
+          OWNER_KEY: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/pop-v1.0-android' && secrets.POP_ANDROID_KEYSTORE || '' }}
+          OWNER_PASSWORD: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/pop-v1.0-android' && secrets.POP_ANDROID_KEY_PASSWORD || '' }}
         run: |
-          gradle -p android --no-daemon -PpopTestBuild=true :app:testReleaseUnitTest :app:lintRelease :app:assembleRelease
-      - name: Sign disposable, non-debuggable test APK and verify
+          if [[ -n "$OWNER_KEY" && -z "$OWNER_PASSWORD" || -z "$OWNER_KEY" && -n "$OWNER_PASSWORD" ]]; then echo "Incomplete signing configuration"; exit 1; fi
+          if [[ "$GITHUB_EVENT_NAME" != pull_request && "$GITHUB_REF" == refs/heads/pop-v1.0-android && -n "$OWNER_KEY" && -n "$OWNER_PASSWORD" ]]; then
+            echo "rolling=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "rolling=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Unit tests, lint, build
+        env:
+          ROLLING: ${{ steps.channel.outputs.rolling }}
+        run: |
+          test=true
+          if [[ "$ROLLING" == true ]]; then test=false; fi
+          gradle -p android --no-daemon -PpopTestBuild="$test" :app:testReleaseUnitTest :app:lintRelease :app:assembleRelease
+      - name: Sign and verify non-debuggable APK
         shell: bash
+        env:
+          ROLLING: ${{ steps.channel.outputs.rolling }}
+          OWNER_KEY: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/pop-v1.0-android' && secrets.POP_ANDROID_KEYSTORE || '' }}
+          OWNER_PASSWORD: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/pop-v1.0-android' && secrets.POP_ANDROID_KEY_PASSWORD || '' }}
         run: |
           set -euo pipefail
+          umask 077
           out="$RUNNER_TEMP/pop-android"
           mkdir -p "$out"
-          store="$RUNNER_TEMP/pop-test.jks"
-          pass=$(openssl rand -hex 24)
-          echo "::add-mask::$pass"
-          keytool -genkeypair -keystore "$store" -storepass "$pass" -keypass "$pass" -alias pop-test -keyalg RSA -keysize 2048 -validity 365 -dname "CN=POP disposable test build" >/dev/null
+          store="$RUNNER_TEMP/pop-signing.p12"
+          trap 'rm -f "$store"' EXIT
+          if [[ "$ROLLING" == true ]]; then
+            printf '%s' "$OWNER_KEY" | base64 -d > "$store"
+            pass="$OWNER_PASSWORD"
+            expected=io.github.yashasmn.pop
+          else
+            pass=$(openssl rand -hex 24)
+            echo "::add-mask::$pass"
+            keytool -genkeypair -storetype PKCS12 -keystore "$store" -storepass "$pass" -keypass "$pass" -alias pop -keyalg RSA -keysize 2048 -validity 365 -dname "CN=POP disposable test build" >/dev/null
+            expected=io.github.yashasmn.pop.test
+          fi
+          unset OWNER_KEY OWNER_PASSWORD
           tools="$ANDROID_HOME/build-tools/35.0.0"
           input=android/app/build/outputs/apk/release/app-release-unsigned.apk
           "$tools/zipalign" -p -f 4 "$input" "$RUNNER_TEMP/pop-aligned.apk"
-          export POP_TEST_KEY_PASSWORD="$pass"
-          "$tools/apksigner" sign --ks "$store" --ks-key-alias pop-test --ks-pass env:POP_TEST_KEY_PASSWORD --key-pass env:POP_TEST_KEY_PASSWORD --out "$out/POP-v1.0.0-rc1-test.apk" "$RUNNER_TEMP/pop-aligned.apk"
-          "$tools/apksigner" verify --verbose --print-certs "$out/POP-v1.0.0-rc1-test.apk"
-          "$tools/aapt" dump badging "$out/POP-v1.0.0-rc1-test.apk" > "$out/apk-info.txt"
-          grep -F "package: name='io.github.yashasmn.pop.test'" "$out/apk-info.txt"
+          export POP_KEY_PASSWORD="$pass"
+          "$tools/apksigner" sign --ks "$store" --ks-key-alias pop --ks-pass env:POP_KEY_PASSWORD --key-pass env:POP_KEY_PASSWORD --out "$out/POP.apk" "$RUNNER_TEMP/pop-aligned.apk"
+          "$tools/apksigner" verify --verbose --print-certs "$out/POP.apk"
+          "$tools/aapt" dump badging "$out/POP.apk" > "$out/apk-info.txt"
+          grep -F "package: name='$expected'" "$out/apk-info.txt"
           if grep -q 'application-debuggable' "$out/apk-info.txt"; then echo "Unexpected debuggable APK"; exit 1; fi
-          "$tools/aapt" dump permissions "$out/POP-v1.0.0-rc1-test.apk"
+          "$tools/aapt" dump permissions "$out/POP.apk"
           cd "$out"
-          sha256sum POP-v1.0.0-rc1-test.apk > SHA256SUMS
-          wc -c POP-v1.0.0-rc1-test.apk
-          rm -f "$store"
+          printf '%s\n' "$GITHUB_SHA" > commit
+          sha256sum POP.apk > SHA256SUMS
+          wc -c POP.apk
+          test "$(wc -c < POP.apk)" -le 2097152
       - uses: actions/upload-artifact@v4
         with:
-          name: POP-Android-test-${{ github.sha }}
+          name: POP-Android-${{ steps.channel.outputs.rolling == 'true' && 'rolling' || 'test' }}-${{ github.sha }}
           path: ${{ runner.temp }}/pop-android/
           if-no-files-found: error
           retention-days: 30
