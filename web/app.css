@@ -196,6 +196,7 @@ footer{left:46.5%;right:3%;bottom:3%;font-size:15px;gap:5px;flex-wrap:wrap}
 #perf[data-open=cpu]{grid-template-columns:minmax(0,1fr) 17%;gap:4%}
 #perf[data-open=ram]{grid-template-columns:17% minmax(0,1fr);gap:4%}
 #perf[data-open] .side{width:auto;left:auto}
+#perf[data-open=cpu] #side-cpu,#perf[data-open=cpu] #side-ram,#perf[data-open=ram] #side-cpu,#perf[data-open=ram] #side-ram{width:auto;left:auto}
 #perf[data-open] .side .big{transform:none;top:12%;font-size:54px;line-height:1}
 #perf[data-open] .side .sub{top:32%;font-size:15px;white-space:normal}
 #perf[data-open] .side .grid{visibility:hidden}
