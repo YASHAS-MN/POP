@@ -24,7 +24,7 @@ h2{font-size:14px;font-weight:400;color:#9a7acb}
 .row b{font-weight:400;text-align:right;color:#efe4ff;font-variant-numeric:tabular-nums;white-space:nowrap}
 .bar{display:flex;gap:2.2px;height:15px;transform:skewX(-18deg)}
 .bar i{flex:1;background:#1c0d38}
-i.on{background:color-mix(in srgb,#5a1fe0,#d070ff calc(var(--i)*125%))!important}
+i.on{background:#9853ef!important;background:color-mix(in srgb,#5a1fe0,#d070ff calc(var(--i)*125%))!important}
 i.tip{background:#fbe9ff!important;box-shadow:0 0 9px 2px #c44dff}
 
 /* Home */
@@ -149,40 +149,80 @@ footer b{font-weight:400;color:#cfa9ff;font-variant-numeric:tabular-nums}
 @media (orientation:portrait) and (max-width:760px){.portrait{display:grid}}
 @media (prefers-reduced-motion:reduce){.live *{animation:none!important}}
 
-/* Distribute extra space instead of letterboxing a fixed-aspect canvas.
-   Safe-area insets protect controls near notches; the OLED background fills the viewport. */
-#deck,#auth{inset:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) auto env(safe-area-inset-left,0px);height:calc(100dvh - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px))}
-.logo,#auth img{left:calc(26px + var(--ex,0px)*.25);top:calc(13px + var(--ey,0px)*.5)}
-.time{left:calc(465px + var(--ex,0px)*.5);top:calc(38px + var(--ey,0px)*.12);white-space:nowrap}
-.date{left:calc(470px + var(--ex,0px)*.5);top:calc(149px + var(--ey,0px)*.24)}
-.power{top:calc(40px + var(--ey,0px)*.12)}
-.ask{top:calc(171px + var(--ey,0px)*.32)}
-.meters{left:calc(470px + var(--ex,0px)*.5);top:calc(204px + var(--ey,0px)*.55)}
-footer{left:calc(470px + var(--ex,0px)*.5)}
-.r{left:calc(488px + var(--ex,0px)*.5)}
-.spaces{top:calc(66px + var(--ey,0px)*.15)}
-#page-desktop h2{top:calc(172px + var(--ey,0px)*.4)}
-.windows{width:calc(384px + var(--ex,0px)*.5);top:calc(196px + var(--ey,0px)*.4);height:calc(190px + var(--ey,0px)*.6)}
-.launch{left:calc(470px + var(--ex,0px)*.5);top:calc(200px + var(--ey,0px)*.4)}
-#page-today h2{top:calc(82px + var(--ey,0px)*.12)}
-#page-today .big{top:calc(108px + var(--ey,0px)*.2)}
-.apps{width:calc(372px + var(--ex,0px)*.5);top:calc(214px + var(--ey,0px)*.55)}
-.year{left:calc(508px + var(--ex,0px)*.5);width:calc(320px + var(--ex,0px)*.5);top:calc(222px + var(--ey,0px)*.55)}
-#page-today .low{top:calc(364px + var(--ey,0px)*.75)}
-#perf{top:calc(82px + var(--ey,0px)*.5);width:100%}
-.side{width:calc(372px + var(--ex,0px)*.5)}
-#side-ram{left:calc(476px + var(--ex,0px)*.5)}
-.side .grid{width:calc(326px + var(--ex,0px)*.5)}
-#perf[data-open=cpu] #side-cpu,#perf[data-open=ram] #side-ram{width:calc(612px + var(--ex,0px))}
-#perf[data-open=cpu] #side-ram{left:calc(720px + var(--ex,0px))}
-.player{left:calc(246px + var(--ex,0px)*.5);top:calc(72px + var(--ey,0px)*.5)}
-.lyrics{left:calc(508px + var(--ex,0px)*.5);width:calc(364px + var(--ex,0px)*.5);top:calc(72px + var(--ey,0px)*.5)}
-.words .player{left:calc(44px + var(--ex,0px)*.25)}
-#auth .stage>div{left:calc(470px + var(--ex,0px)*.5);top:calc(92px + var(--ey,0px)*.5)}
-#offline{bottom:calc(6px + env(safe-area-inset-bottom,0px))}
-
+/* Adaptive composition: the logical stage fills available safe area and
+   every page distributes widgets across the whole width and height. Percentages
+   work on older system WebViews without container queries or dynamic-vh support. */
+#deck,#auth{inset:0;height:100%}
+#deck,#auth{inset:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px);height:auto}
+header{left:3%;right:3%;top:4%}
+h1{font-size:22px}header .now{font-size:24px}
+h2{font-size:18px;color:#b394e0}
+.l{left:3%}.r{left:53%}
+.row{grid-template-columns:100px minmax(0,1fr) 66px;font-size:17px}
+.bar{height:19px}
+.logo,#auth img{left:1%;top:3%;width:42%;height:94%;object-fit:contain}
+.logo>*{object-fit:contain}
+.time{left:46%;top:5%;font-size:120px;line-height:1;letter-spacing:-5px;white-space:nowrap}
+.date{left:46.5%;top:34%;font-size:22px}
+.power{right:3%;top:6%;gap:8px}
+.power button{width:56px;height:56px}
+.ask{right:3%;top:37%;font-size:15px}
+.meters{left:46.5%;right:3%;top:44%;bottom:13%;gap:8px;align-content:stretch;grid-auto-rows:1fr}
+footer{left:46.5%;right:3%;bottom:3%;font-size:15px;gap:5px;flex-wrap:wrap}
+.spaces{left:4%;right:4%;top:15%;height:24%;gap:9px}
+.spaces b{font-size:34px}
+#page-desktop h2{top:44%}
+.windows{left:3%;width:44%;top:52%;height:44%;padding:0 5px}
+.windows button,.windows p{height:56px;line-height:1.2;font-size:20px}
+.launch{left:52%;right:3%;top:50%;bottom:3%;grid-template-rows:repeat(2,minmax(0,1fr));row-gap:5px}
+.launch button{height:auto;min-height:0;gap:7px;font-size:16px}
+.launch svg{width:42px;height:42px}
+#page-today h2{top:16%}
+#page-today .big{top:23%;font-size:92px;line-height:1;letter-spacing:-4px;margin-left:0}
+#page-today .big s{font-size:28px;margin:0 7px 0 4px}
+.apps{left:3%;width:44%;top:49%;bottom:5%;gap:8px;grid-auto-rows:1fr}
+.apps .row,.side .row{font-size:17px}
+.apps .row b{font-size:16px}.apps .bar{height:18px}
+.year{left:55%;width:40%;top:49%;height:38%;gap:5px}
+.year u{gap:5px}
+#page-today .low{top:auto;bottom:4%;left:53%;font-size:16px}
+#perf{left:3%;right:3%;top:16%;bottom:4%;width:auto;height:auto;display:grid;grid-template-columns:1fr 1fr;gap:6%}
+#perf .side{position:relative;left:auto;top:auto;width:auto;height:100%;min-width:0;transition:none}
+#perf .side>*{transition:none}
+#perf .side .name{font-size:22px}
+#perf .side .big{top:9%;font-size:112px;line-height:1}
+#perf .side .sub{top:45%;font-size:19px}
+#perf .side .grid{left:6%;top:56%;width:88%;height:42%;gap:4px}
+#perf[data-open=cpu]{grid-template-columns:minmax(0,1fr) 17%;gap:4%}
+#perf[data-open=ram]{grid-template-columns:17% minmax(0,1fr);gap:4%}
+#perf[data-open] .side{width:auto;left:auto}
+#perf[data-open=cpu] #side-cpu,#perf[data-open=cpu] #side-ram,#perf[data-open=ram] #side-cpu,#perf[data-open=ram] #side-ram{width:auto;left:auto}
+#perf[data-open] .side .big{transform:none;top:12%;font-size:54px;line-height:1}
+#perf[data-open] .side .sub{top:32%;font-size:15px;white-space:normal}
+#perf[data-open] .side .grid{visibility:hidden}
+#perf[data-open] .side[aria-expanded=true] .big{left:72px;top:-5%;font-size:56px}
+#perf[data-open] .side[aria-expanded=true] .sub{left:auto;right:0;top:1%;transform:none;max-width:45%;text-align:right}
+#perf[data-open] .side[aria-expanded=true] .rows{left:0;right:0;top:20%;bottom:1%;gap:7px;grid-auto-rows:1fr;opacity:1}
+#perf .side .row{grid-template-columns:114px minmax(0,1fr) 85px}
+#perf .side .row b{font-size:16px}
+#perf .side .bar{height:19px}
+.player{left:10%;width:80%;top:15%;height:81%;transition:none}
+.title{font-size:44px;line-height:1.1;top:0}
+.artist{top:17%;font-size:20px}
+.sound{left:8%;right:8%;top:28%;width:84%;height:35%;gap:6px}
+.player .bar{left:4%;right:4%;top:69%;height:15px}
+.at,.len{top:75%;font-size:15px}.at{left:4%}.len{right:4%}
+.keys{top:auto;bottom:0;height:21%;gap:48px}
+.keys button{height:100%;width:64px}.keys .play{width:110px}.keys svg{width:40px;height:40px}
+.words .player{left:3%;width:47%}.words .title{font-size:36px}
+.lyrics{left:53%;width:44%;top:15%;height:81%;transition:none}
+#auth .stage>div{left:47%;right:4%;top:15%}
+#auth h1{font-size:38px}#auth p{font-size:19px;line-height:1.35}
+#auth input{height:52px;font-size:22px}
+#auth button{height:52px;font-size:20px}
+#offline{bottom:4px;bottom:calc(4px + env(safe-area-inset-bottom,0px))}
 /* Native modal: focus trapped, background inert, backdrop blurred only while open. */
-#power-menu{position:fixed;inset:0;margin:auto;width:min(64vw,560px);max-width:calc(100vw - 2*max(12px,env(safe-area-inset-left,0px),env(safe-area-inset-right,0px)));max-height:calc(100dvh - 24px);border:0;background:transparent;color:inherit;padding:0;overflow:visible}
+#power-menu{width:64vw;max-width:90vw;max-height:90vh;position:fixed;inset:0;margin:auto;width:min(64vw,560px);max-width:calc(100vw - 2*max(12px,env(safe-area-inset-left,0px),env(safe-area-inset-right,0px)));max-height:calc(100dvh - 24px);border:0;background:transparent;color:inherit;padding:0;overflow:visible}
 #power-menu::backdrop{background:#0009;backdrop-filter:blur(9px)}
 .power-panel{display:grid;justify-items:center;gap:clamp(8px,2.5dvh,16px);animation:power-in .18s ease-out}
 .power-choices{display:grid;grid-template-columns:1fr 1fr;gap:clamp(14px,3vw,28px);width:100%}

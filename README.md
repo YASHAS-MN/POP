@@ -7,7 +7,7 @@ Lightweight LAN companion for Hyprland. Landscape Android browser, native Linux 
 A separate, dependency-light Kotlin Android wrapper loads the existing POP
 interface over trusted LAN HTTPS. Native landscape, immersive system bars,
 display cutout protection and screen keep-awake; no Android background
-service. The app has one network permission, no native JS bridge, and never
+service. The app has Internet and user-approved APK install permissions, no native JS bridge, and never
 bypasses a TLS error. Back opens the server-address sheet (or dismisses the
 power menu). The previously installed POP user CA is supported. Each app
 needs a new one-time pairing because WebView and browser cookies are separate.
@@ -109,7 +109,7 @@ Current stable Rust recommended (owner has 1.93.1). First build generates Cargo.
 bash scripts/run.sh YOUR_LAN_IP
 ```
 
-QR appears automatically for a new pairing and expires within 5 minutes or after use. Scan it on your phone; no token typing. The browser remembers the session via a secure cookie, and can open the same base HTTPS URL after restarts. One paired browser at a time; 30-day expiry. To pair again: stop POP and launch with `--pair`. To invalidate the existing pairing immediately: stop POP and launch with `--revoke`. Never share the QR, private keys or pairing link. Avoid terminal logs that capture pairing credentials.
+QR appears automatically for a new pairing and expires within 5 minutes or after use. Scan it on your phone; no token typing. The browser remembers the session via a secure cookie, and can open the same base HTTPS URL after restarts. One paired browser at a time; RC2 remembers trust until revoked (renewable browser cookie). To pair again: stop POP and launch with `--pair`. To invalidate the existing pairing immediately: stop POP and launch with `--revoke`. Never share the QR, private keys or pairing link. Avoid terminal logs that capture pairing credentials.
 
 The port is still 8733 by default. If your firewall already permits this port from your trusted local subnet, no change is needed. Never forward the port to the internet or disable the firewall.
 
@@ -136,3 +136,7 @@ This uses temporary isolated loopback TLS state and a mock compositor, no root, 
 ## Rollback
 
 Ctrl+C stops POP. No services installed. To return to fully working v0.1 with its original GUI, test the historical commit in a separate worktree. Keep PhoneBox until full feature parity. Remove the POP user CA from your phone if abandoning v0.2; its private local data is outside the repo. No modifications to MAGELLAN, Noctalia, system boot or Hyprland configuration.
+
+### RC2 Android rolling candidate
+
+Adaptive landscape pages, eight-digit pairing code, permanent server trust and local revocation. Owner-signed APK updates are staged from CI using `bash scripts/android-update.sh` and explicitly installed from the Android Back menu. See [Android setup and signing](docs/ANDROID.md). Physical layout, battery, memory and installation validation remain required; no stable release has been published.

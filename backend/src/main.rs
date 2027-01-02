@@ -18,7 +18,7 @@ use auth::{Auth,COOKIE,SESSION_SECONDS};
 
 const CSP:&str="default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
 struct App {
-    web:PathBuf, hosts:Vec<String>, managed:Option<PathBuf>, auth:Mutex<Auth>, metrics:Mutex<metrics::Metrics>,
+    web:PathBuf, state:PathBuf, hosts:Vec<String>, managed:Option<PathBuf>, auth:Mutex<Auth>, metrics:Mutex<metrics::Metrics>,
     ws_slots:Arc<Semaphore>, controls:bool, desktop_controls:bool, power_controls:bool,
     pending_power:Mutex<Option<power::Pending>>, last_atlas:Mutex<Option<Instant>>,
     last_sample:Mutex<Option<(Instant,String)>>,
@@ -106,7 +106,28 @@ async fn http(State(app):State<Shared>,req:Request)->Response{
             "/logo.svg"=>return static_file(&app,"logo.svg","image/svg+xml"),
             "/halo.png"=>return static_file(&app,"halo.png","image/png"),
             "/health"=>return plain(StatusCode::OK,"POP 0.5 TLS ready\n"),
-            "/api/session"=>return if authorized(&app,req.headers()){js(StatusCode::OK,json!({"paired":true,"can_control":app.desktop_controls,"can_power":app.power_controls,"threads":std::thread::available_parallelism().map_or(0,|n|n.get())}))}else{deny()},
+            "/api/session"=>{
+                let Some(t)=cookie(req.headers())else{return deny()};
+                match app.auth.lock().expect("auth lock").renew(&t){
+                    Ok(true)=>return with_cookie(js(StatusCode::OK,json!({"paired":true,"can_control":app.desktop_controls,"can_power":app.power_controls,"threads":std::thread::available_parallelism().map_or(0,|n|n.get())})),&t,SESSION_SECONDS),
+                    Ok(false)=>return deny(),Err(_)=>return plain(StatusCode::INTERNAL_SERVER_ERROR,"Could not renew pairing")
+                }
+            }
+            "/api/android/update"=>{
+                if !authorized(&app,req.headers()){return deny()}
+                let f=OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW|libc::O_NONBLOCK).open(app.state.join("android-update.apk"));
+                if let Ok(f)=f{
+                    if f.metadata().is_ok_and(|m|m.is_file()&&m.len()>0&&m.len()<=2*1024*1024){
+                        let mut data=Vec::new();
+                        if f.take(2*1024*1024+1).read_to_end(&mut data).is_ok()&&data.len()<=2*1024*1024{
+                            let mut r=response(StatusCode::OK,"application/vnd.android.package-archive",data);
+                            r.headers_mut().insert("content-disposition",HeaderValue::from_static("attachment; filename=POP.apk"));
+                            return r
+                        }
+                    }
+                }
+                return plain(StatusCode::NOT_FOUND,"No staged Android update")
+            }
             "/api/metrics"=>return if authorized(&app,req.headers()){response(StatusCode::OK,"application/json; charset=utf-8",sample(&app))}else{deny()},
             "/api/media"|"/api/activity"=>{
                 if !authorized(&app,req.headers()){return deny()}
@@ -342,6 +363,7 @@ async fn main()->Result<(),Box<dyn std::error::Error>>{
     let origin=format!("https://{}",hosts[0]);
     let managed=c.managed.then(||c.state.join("pair-url"));
     if let Some(p)=&managed{let _=std::fs::remove_file(p);}
+    let mut revoke_signal=tokio::signal::unix::signal(tokio::signal::unix::SignalKind::user_defined2())?;
     let mut pair_signal=tokio::signal::unix::signal(tokio::signal::unix::SignalKind::user_defined1())?;
     println!("POP v0.5 | single-threaded TLS | {origin}/");
     if let Some(t)=ticket{publish_pair(&origin,&t,managed.as_deref())?}else{println!("Paired device remembered. Use the local pairing command for a fresh link.")}
@@ -351,7 +373,7 @@ async fn main()->Result<(),Box<dyn std::error::Error>>{
         let mut ready=OpenOptions::new().write(true).create_new(true).mode(0o600).open(p)?;
         writeln!(ready,"{}",std::process::id())?;
     }
-    let app=Arc::new(App{web:c.web,hosts,managed:managed.clone(),auth:Mutex::new(auth),metrics:Mutex::new(metrics::Metrics::new()),ws_slots:Arc::new(Semaphore::new(4)),controls:c.controls,desktop_controls:c.desktop_controls,power_controls:c.power_controls,pending_power:Mutex::new(None),last_atlas:Mutex::new(None),last_sample:Mutex::new(None),last_switch:Mutex::new(None),last_desktop:Mutex::new(None),last_media:Mutex::new(None),last_activity:Mutex::new(None),spectrum_slots:Arc::new(Semaphore::new(1)),last_usage:Mutex::new(None),usage:Mutex::new(None),last_lyrics:Mutex::new(None),lyrics:Mutex::new(None)});
+    let app=Arc::new(App{web:c.web,state:c.state.clone(),hosts,managed:managed.clone(),auth:Mutex::new(auth),metrics:Mutex::new(metrics::Metrics::new()),ws_slots:Arc::new(Semaphore::new(4)),controls:c.controls,desktop_controls:c.desktop_controls,power_controls:c.power_controls,pending_power:Mutex::new(None),last_atlas:Mutex::new(None),last_sample:Mutex::new(None),last_switch:Mutex::new(None),last_desktop:Mutex::new(None),last_media:Mutex::new(None),last_activity:Mutex::new(None),spectrum_slots:Arc::new(Semaphore::new(1)),last_usage:Mutex::new(None),usage:Mutex::new(None),last_lyrics:Mutex::new(None),lyrics:Mutex::new(None)});
     let router=Router::new().route("/api/ws",get(websocket)).route("/api/spectrum",get(spectrum_ws)).fallback(http).with_state(app.clone());
     let connections=Arc::new(Semaphore::new(16));
     let mut terminate=tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
@@ -360,6 +382,11 @@ async fn main()->Result<(),Box<dyn std::error::Error>>{
         tokio::select!{
             _=&mut interrupt=>break,
             _=terminate.recv()=>break,
+            _=revoke_signal.recv()=>{
+                app.auth.lock().expect("auth lock").revoke()?;
+                if let Some(p)=&managed{let _=std::fs::remove_file(p);}
+                println!("Paired device revoked locally.");
+            },
             _=pair_signal.recv()=>{
                 let t=app.auth.lock().expect("auth lock").issue_ticket()?;
                 publish_pair(&origin,&t,managed.as_deref())?;

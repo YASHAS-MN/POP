@@ -100,7 +100,7 @@
     if (!paired) return null;
     try { const r = await api(path, json(data)); online(true); return r; } catch { online(false); return null; }
   }
-  function unpaired(message = 'Open a fresh pairing link from the PC.') {
+  function unpaired(message = 'Run the POP pairing command on your PC.') {
     paired = false; epoch++; stopSocket(); stopSound(); closePower();
     $('auth').hidden = false; $('offline').hidden = true; show('auth-error', message);
   }
@@ -127,14 +127,15 @@
   let pairing = false;
   async function pair(ticket) {
     if (pairing) return;
-    if (!/^[0-9a-fA-F]{64}$/.test(ticket)) { show('auth-error', 'Enter the 64-character pairing ticket.'); return; }
+    if (!/^(?:[0-9]{8}|[0-9a-fA-F]{64})$/.test(ticket)) { show('auth-error', 'Enter the 8-digit code or full ticket.'); return; }
     pairing = true; epoch++;
     try {
       const r = await api('/api/pair', json({ticket}));
-      if (!r.ok) { unpaired('That ticket has expired or was already used. Make a new QR code on the PC.'); return; }
+      if (!r.ok) { unpaired('Code incorrect, expired or already used. Generate a fresh code on the PC.'); return; }
       $('token-input').value = '';
       const s = await api('/api/session'); // what this PC allows
-      welcome(s.ok ? await s.json() : {});
+      if (!s.ok) { unpaired('Pairing accepted but the session cookie was not saved. Check your browser settings.'); return; }
+      welcome(await s.json());
     } catch { $('auth').hidden = false; show('auth-error', 'Cannot reach POP. Check that the phone is on the same Wi-Fi.'); }
     finally { pairing = false; }
   }
@@ -327,7 +328,7 @@
     current = i; const list = $('lines').children;
     for (let j = 0; j < list.length; j++) list[j].className = j === i ? 'cur' : Math.abs(j - i) === 1 ? 'near' : '';
     const p = list[Math.max(0, i)];
-    $('lines').style.transform = 'translateY(' + (159 - p.offsetTop - p.offsetHeight / 2) + 'px)';
+    $('lines').style.transform = 'translateY(' + ($('lines').parentElement.clientHeight / 2 - p.offsetTop - p.offsetHeight / 2) + 'px)';
   }
   all('[data-media]').forEach(b => b.addEventListener('click', async () => {
     const r = await send('/api/media/action', {id:b.dataset.media});
