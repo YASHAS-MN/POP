@@ -2,6 +2,14 @@
 
 Lightweight LAN companion for Hyprland. Landscape Android browser, native Linux daemon. Separate from MAGELLAN. PhoneBox is not modified.
 
+## Getting started
+
+New to POP? Follow the [installation and first-use guide](docs/RELEASE.md) for the Linux service, Android APK, secure pairing, controls and troubleshooting.
+
+[Download POP v1.0.0](https://github.com/YASHAS-MN/POP/releases/tag/v1.0.0)
+
+No compilation or GitHub account is required for the stable installation.
+
 ## Android 1.0.0
 
 A separate, dependency-light Kotlin Android wrapper loads the existing POP
