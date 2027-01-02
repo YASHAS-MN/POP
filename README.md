@@ -2,6 +2,24 @@
 
 Lightweight LAN companion for Hyprland. Landscape Android browser, native Linux daemon. Separate from MAGELLAN. PhoneBox is not modified.
 
+## Performance
+
+Measured on a physical Ryzen 5 5600H laptop using the verified v1.0.0 release binary.
+
+| Metric | Result |
+| --- | ---: |
+| Idle backend PSS | 2.85 MiB |
+| Connected backend PSS | 3.01 MiB |
+| Idle CPU (one logical CPU) | 0.00% measured |
+| Connected CPU (one logical CPU) | 0.15% |
+| Expanded CPU/RAM monitoring PSS | 3.21 MiB |
+| Linux executable | 2.61 MiB |
+| Staged Android APK | 65.33 KiB |
+
+Compared with a historical PhoneBoxAgent observation of 134.85 MiB PSS, POP's connected backend showed **97.77% lower observed memory consumption**. Workloads differed; this is not a controlled comparison.
+
+[Full performance report, C/Rust experiment and reproducibility commands](docs/BENCHMARKS.md).
+
 ## Getting started
 
 New to POP? Follow the [installation and first-use guide](docs/RELEASE.md) for the Linux service, Android APK, secure pairing, controls and troubleshooting.
