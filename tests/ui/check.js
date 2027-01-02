@@ -14,10 +14,12 @@ const init=`(()=>{window.__power=[];window.__hits=[];window.__wsCount=0;const W=
  ok('original sizes retained',await p.evaluate('getComputedStyle(document.querySelector(".time")).fontSize==="112px"&&getComputedStyle(document.querySelector(".meters .row")).fontSize==="14px"'));
  ok('storage bar and live connection',await p.evaluate('document.getElementById("storage").textContent.endsWith("%")&&document.getElementById("connection").dataset.state==="connected"'));
  const matrix=selector=>p.evaluate(`(()=>{const m=document.querySelector('${selector}').getScreenCTM();return [m.a,m.b,m.c,m.d]})()`);
- const ringBefore=await matrix('.orbit-ring path'),artBefore=await matrix('.compass-art');
- await p.waitForTimeout(700);
- const ringAfter=await matrix('.orbit-ring path'),artAfter=await matrix('.compass-art');
- ok('only ring actually rotates',Math.abs(ringBefore[1]-ringAfter[1])>.005&&JSON.stringify(artBefore)===JSON.stringify(artAfter));
+ const sampleOrbit=()=>p.evaluate(`(()=>{const ring=document.querySelector('.orbit-ring'),tip=ring.querySelector('.mac'),box=tip.getBoundingClientRect(),svg=ring.querySelector('svg'),center=svg.createSVGPoint();center.x=966;center.y=987;const c=center.matrixTransform(svg.getScreenCTM()),a=center.matrixTransform(document.querySelector('.compass-art').getScreenCTM());return {html:ring.namespaceURI==='http://www.w3.org/1999/xhtml',duration:getComputedStyle(ring).animationDuration,transform:getComputedStyle(ring).transform,x:box.x+box.width/2,y:box.y+box.height/2,cx:c.x-a.x,cy:c.y-a.y}})()`);
+ const beforeOrbit=await sampleOrbit(),artBefore=await matrix('.compass-art');
+ await p.waitForTimeout(1100);
+ const afterOrbit=await sampleOrbit(),artAfter=await matrix('.compass-art');
+ ok('HTML ring rotates with its visible tip',beforeOrbit.html&&beforeOrbit.duration==='60s'&&beforeOrbit.transform!==afterOrbit.transform&&Math.hypot(beforeOrbit.x-afterOrbit.x,beforeOrbit.y-afterOrbit.y)>3);
+ ok('only ring rotates around fixed compass center',Math.hypot(beforeOrbit.cx,beforeOrbit.cy)<1&&Math.hypot(afterOrbit.cx,afterOrbit.cy)<1&&JSON.stringify(artBefore)===JSON.stringify(artAfter));
  const oldSocketCount=await p.evaluate('__wsCount');
  await p.evaluate('window.__dropNextMetric=true');
  await p.waitForTimeout(13000);

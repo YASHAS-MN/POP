@@ -148,7 +148,7 @@ Original clock, label and button proportions return, with a left-shifted compass
 
 ### RC4 reliability
 
-The partial compass arc is its own CSS-animated SVG layer; it stops off Home
+The partial compass arc and its diamond trail sit in a CSS-animated HTML container with static SVG artwork (RC4 animation compatibility patch); it stops off Home
 and respects system reduced-motion settings. Managed Linux installs listen for
 kernel IPv4 address events on the existing Tokio runtime. If the selected
 interface's primary global IPv4 changes, systemd restarts POP and prepares a
@@ -168,4 +168,4 @@ The link benchmark reports TCP payload rates for stable established sockets
 and separately measures local verified HTTPS, not phone RTT. Time the phone's
 reconnection manually after toggling Wi-Fi and switching bands. The CI
 network-change test creates a temporary dummy interface on the hosted runner;
-do not run it on your regular laptop. No stable release until physical checks.
+do not run it on your regular laptop. No stable release until physical checks. The animation patch does not require a new APK or backend build; installed web assets must be updated and POP reopened. Older Android WebView motion still requires physical validation.

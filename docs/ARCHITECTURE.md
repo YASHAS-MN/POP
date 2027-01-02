@@ -166,6 +166,9 @@ hostname. Android foreground connectivity callbacks and bounded failed-load
 retries do not override TLS verification. Telemetry WSS has a client deadline
 for connecting and for unanswered requests; server idle deadline is 15 s to
 reclaim stale slots. Existing 2.5 s telemetry cadence and Music are unchanged.
-The ring animation applies to a standalone SVG CSS box rather than its
-internal group; no JS animation loop. Physical WebView motion, Wi-Fi recovery
+The RC4 animation compatibility patch animates an ordinary HTML box containing
+the static SVG arc and its diamond trail, using prefixed and unprefixed
+transforms and a fixed compass-center origin. The snake/compass art remains
+separate; the ring is animated only on visible Home and respects reduced motion.
+No JS animation loop or backend changes. Physical WebView motion, Wi-Fi recovery
 and real-device resource measurements remain release gates.
