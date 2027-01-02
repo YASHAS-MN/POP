@@ -1,0 +1,93 @@
+name: Publish POP v1.0.0
+on:
+  push:
+    branches: ["pop-v1.0-android"]
+    paths: ["release/v1.0.0.md"]
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: pop-v1.0.0-publication
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Wait for exact-commit Linux and Android checks
+        id: runs
+        shell: bash
+        run: |
+          set -euo pipefail
+          wait_success() {
+            local workflow=$1 row id status conclusion
+            for ((i=0;i<110;i++)); do
+              row=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow "$workflow" --commit "$GITHUB_SHA" --event push --limit 1 --json databaseId,status,conclusion --jq '.[0] // empty')
+              if [[ -n $row ]]; then
+                id=$(jq -r .databaseId <<<"$row")
+                status=$(jq -r .status <<<"$row")
+                conclusion=$(jq -r .conclusion <<<"$row")
+                if [[ $status == completed ]]; then
+                  [[ $conclusion == success ]] || { echo "$workflow failed: $conclusion" >&2; return 1; }
+                  [[ $id =~ ^[0-9]+$ ]] || return 1
+                  printf '%s\n' "$id"
+                  return
+                fi
+              fi
+              sleep 10
+            done
+            echo "Timed out waiting for $workflow" >&2
+            return 1
+          }
+          linux=$(wait_success pop.yml)
+          android=$(wait_success android.yml)
+          printf 'linux=%s\nandroid=%s\n' "$linux" "$android" >> "$GITHUB_OUTPUT"
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: "platforms;android-35 build-tools;35.0.0"
+      - name: Verify and package only the tested artifacts
+        shell: bash
+        env:
+          LINUX_RUN: ${{ steps.runs.outputs.linux }}
+          ANDROID_RUN: ${{ steps.runs.outputs.android }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/pop-release/"{linux,android,out}
+          cd "$RUNNER_TEMP/pop-release"
+          gh run download "$LINUX_RUN" --repo "$GITHUB_REPOSITORY" --name "pop-linux-x86_64-$GITHUB_SHA" --dir linux
+          gh run download "$ANDROID_RUN" --repo "$GITHUB_REPOSITORY" --name "POP-Android-rolling-$GITHUB_SHA" --dir android
+          for f in linux/{pop,commit,glibc,SHA256SUMS} android/{POP.apk,commit,SHA256SUMS,apk-info.txt}; do
+            [[ -f $f && ! -L $f ]] || exit 1
+          done
+          [[ $(<linux/commit) == "$GITHUB_SHA" && $(<android/commit) == "$GITHUB_SHA" ]]
+          grep -Ex '[0-9a-f]{64}  pop' linux/SHA256SUMS >/dev/null
+          grep -Ex '[0-9a-f]{64}  POP.apk' android/SHA256SUMS >/dev/null
+          [[ $(wc -l <linux/SHA256SUMS) == 1 && $(wc -l <android/SHA256SUMS) == 1 ]]
+          (cd linux && sha256sum -c SHA256SUMS)
+          (cd android && sha256sum -c SHA256SUMS)
+          [[ $(wc -c <android/POP.apk) -gt 0 && $(wc -c <android/POP.apk) -le 2097152 ]]
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          "$tools/apksigner" verify --verbose --print-certs android/POP.apk | tee signer.txt
+          # Public certificate fingerprint from the physically validated RC4 rolling channel.
+          grep -Fx 'Signer #1 certificate SHA-256 digest: f6a4c655c7cd965d888f187e5579e780745155a18557e366885535b0a88b8e02' signer.txt
+          "$tools/aapt" dump badging android/POP.apk > badging.txt
+          grep -F "package: name='io.github.yashasmn.pop' versionCode='5' versionName='1.0.0'" badging.txt
+          ! grep -q application-debuggable badging.txt
+          chmod 755 linux/pop
+          tar -czf out/POP-linux-x86_64.tar.gz -C linux pop commit glibc SHA256SUMS
+          install -m 644 android/POP.apk out/POP-1.0.0.apk
+          (cd out && sha256sum POP-1.0.0.apk POP-linux-x86_64.tar.gz > SHA256SUMS && sha256sum -c SHA256SUMS)
+      - name: Publish the first stable release
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Creating the exact tag fails if it already exists; never replace a release.
+          gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref=refs/tags/v1.0.0 -f sha="$GITHUB_SHA" >/dev/null
+          gh release create v1.0.0 --repo "$GITHUB_REPOSITORY" --verify-tag --title "POP v1.0.0" --notes-file release/v1.0.0.md \
+            "$RUNNER_TEMP/pop-release/out/POP-1.0.0.apk" \
+            "$RUNNER_TEMP/pop-release/out/POP-linux-x86_64.tar.gz" \
+            "$RUNNER_TEMP/pop-release/out/SHA256SUMS"
+          gh release view v1.0.0 --repo "$GITHUB_REPOSITORY" --json url,isDraft,isPrerelease,assets,tagName

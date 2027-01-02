@@ -2,7 +2,7 @@
 
 Lightweight LAN companion for Hyprland. Landscape Android browser, native Linux daemon. Separate from MAGELLAN. PhoneBox is not modified.
 
-## Android 1.0 release candidate
+## Android 1.0.0
 
 A separate, dependency-light Kotlin Android wrapper loads the existing POP
 interface over trusted LAN HTTPS. Native landscape, immersive system bars,
@@ -11,7 +11,9 @@ service. The app has Internet and user-approved APK install permissions, no nati
 bypasses a TLS error. Back opens the server-address sheet (or dismisses the
 power menu). The previously installed POP user CA is supported. Each app
 needs a new one-time pairing because WebView and browser cookies are separate.
-See [Android setup, security and test APK instructions](docs/ANDROID.md).
+Download the signed Android APK and verified Linux x86_64 bundle from [POP v1.0.0](https://github.com/YASHAS-MN/POP/releases/tag/v1.0.0). See [release installation](docs/RELEASE.md) and [Android setup and security](docs/ANDROID.md).
+
+**Known network limitation:** on the owner’s tested router, both devices needed to be on the same Wi-Fi band (2.4 GHz or 5 GHz). Cross-band connectivity depends on router configuration and is not guaranteed by POP. Do not disable firewall or TLS verification to work around it.
 
 ## v0.5 (development candidate)
 
@@ -139,7 +141,7 @@ Ctrl+C stops POP. No services installed. To return to fully working v0.1 with it
 
 ### RC2 Android rolling candidate
 
-Adaptive landscape pages, eight-digit pairing code, permanent server trust and local revocation. Owner-signed APK updates are staged from CI using `bash scripts/android-update.sh` and explicitly installed from the Android Back menu. See [Android setup and signing](docs/ANDROID.md). Physical layout, battery, memory and installation validation remain required; no stable release has been published.
+Adaptive landscape pages, eight-digit pairing code, permanent server trust and local revocation. Owner-signed APK updates are staged from CI using `bash scripts/android-update.sh` and explicitly installed from the Android Back menu. See [Android setup and signing](docs/ANDROID.md). This was a historical release candidate.
 
 ### RC3 dashboard refinement
 
@@ -168,6 +170,6 @@ The link benchmark reports TCP payload rates for stable established sockets
 and separately measures local verified HTTPS, not phone RTT. Time the phone's
 reconnection manually after toggling Wi-Fi and switching bands. The CI
 network-change test creates a temporary dummy interface on the hosted runner;
-do not run it on your regular laptop. No stable release until physical checks. The animation patch does not require a new APK or backend build; installed web assets must be updated and POP reopened. Older Android WebView motion still requires physical validation.
+do not run it on your regular laptop. The owner confirmed physical Wi-Fi reconnection, reboot persistence and in-place APK updates. The animation works on the owner’s older Android with developer Animator duration scale set to 1x. Hosted CI benchmarks do not substitute for detailed physical resource measurements.
 
 The orbit direction is reversed so the diamond leads the solid arc, retaining a 60-second cycle. On Android, Animator duration scale Off can suppress motion; use the default 1x when motion is desired. POP still respects reduced motion.

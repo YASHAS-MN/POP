@@ -172,3 +172,7 @@ transforms and a fixed compass-center origin. The snake/compass art remains
 separate; the ring is animated only on visible Home and respects reduced motion.
 No JS animation loop or backend changes. Physical WebView motion, Wi-Fi recovery
 and real-device resource measurements remain release gates.
+
+### First stable release
+
+POP 1.0.0 retains the RC4 backend and native security model. The owner verified reconnection after Wi-Fi interruption, reboot persistence and rolling APK installation. On the tested router, both devices needed to be on the same Wi-Fi band. Cross-band connectivity and wider Android/router compatibility are not guaranteed; detailed physical resource benchmarks remain outstanding. The backend’s 0.5 protocol/version marker is retained for compatibility.

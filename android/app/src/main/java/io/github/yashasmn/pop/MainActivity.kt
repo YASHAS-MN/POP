@@ -162,7 +162,7 @@ class MainActivity : Activity() {
                 javaScriptCanOpenWindowsAutomatically = false
                 setSupportMultipleWindows(false)
                 setGeolocationEnabled(false)
-                userAgentString += " POPAndroid/1.0-rc4"
+                userAgentString += " POPAndroid/1.0.0"
                 cacheMode = WebSettings.LOAD_DEFAULT
             }
             CookieManager.getInstance().setAcceptCookie(true)
@@ -301,7 +301,7 @@ class MainActivity : Activity() {
                 }
             })
         }
-        val d = AlertDialog.Builder(this).setTitle("POP 1.0.0-rc.4")
+        val d = AlertDialog.Builder(this).setTitle("POP 1.0.0")
             .setView(content)
             .setPositiveButton("Connect", null)
             .setNegativeButton("Cancel", null)

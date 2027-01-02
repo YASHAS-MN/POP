@@ -1,4 +1,4 @@
-# POP Android test candidate
+# POP Android 1.0.0
 
 This is a minimal Android 8+ wrapper for the current POP PC interface.
 The Linux service is still required. Android uses its installed system WebView.
@@ -9,8 +9,7 @@ No app background service, camera, storage, notification or location permission.
 1. On the PC, install the tested prebuilt binary for this branch using the
    existing [prebuilt instructions](PREBUILT.md). Preserve the POP state folder
    and CA. Use the same LAN interface and hostname.
-2. Download the APK ZIP from the successful **POP Android test APK** GitHub
-   Actions run, extract the APK, and optionally verify SHA256SUMS on the PC.
+2. Download the signed POP APK from the [stable release](https://github.com/YASHAS-MN/POP/releases/tag/v1.0.0) and verify its SHA-256 checksum.
    Transfer and open it on your Android device. Android may require temporary
    permission for your chosen file manager to install unknown apps.
 3. Both devices must be on the same trusted LAN. POP uses **HTTPS only**.
@@ -77,7 +76,7 @@ and edge/cutout; status/navigation bar recovery after switching apps; Wi-Fi
 loss/reconnect; PC offline/retry; no ongoing requests while app backgrounded;
 all five pages and lock/music/workspaces; then owner-only actual shutdown
 and reboot after saving work. Keep an eye on Android battery/RAM/thermal and
-Linux idle PSS/CPU. Never publish as stable until these pass.
+Linux idle PSS/CPU. Owner verified Wi-Fi reconnection, reboot persistence and in-place rolling APK updates before the first release. Broader device compatibility, battery and thermal measurements remain subject to physical testing. On the tested router, use the same Wi-Fi band on both devices.
 
 ## RC2 rolling channel
 
@@ -116,3 +115,4 @@ checks with a 400-day maximum age (browser-managed expiry); if the device is
 unused for longer or app data is cleared, pair again. A different origin has
 a different cookie. Explicitly revoke with `bash scripts/service.sh revoke`.
 One paired client at a time; successful re-pairing replaces the previous one.
+
