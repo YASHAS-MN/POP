@@ -83,9 +83,13 @@
   }
   // Reads for the page that is open. Anything that arrives after leaving it is dropped.
   const busy = new Set(), due = {};
+  let usageDue = 0;
   async function pull(path, every, where, use, limit) {
     const here = page;
     if (!where.includes(here) || !on(here) || busy.has(path) || Date.now() < (due[path] || 0)) return;
+    const isUsage = path.startsWith('/api/usage/');
+    if (isUsage && (Date.now() < usageDue || [...busy].some(p => p.startsWith('/api/usage/')))) return;
+    if (isUsage) usageDue = Date.now() + 1250; // backend shares one CPU/RAM rate limiter
     busy.add(path); due[path] = Date.now() + every;
     try {
       const r = await api(path, {}, limit);
@@ -141,7 +145,7 @@
   }
 
   // ---- Live numbers (home and performance) ---------------------------------------
-  let socket = null, asked = 0, socketSince = 0;
+  let socket = null, asked = 0, socketSince = 0, lastAsked = 0;
   function connection(state) {
     const indicator = $('connection');
     if (indicator.dataset.state === state) return;
@@ -150,7 +154,7 @@
   }
   const wantSocket = () => on('home') || on('perf');
   function detachSocket() {
-    const s = socket; socket = null; asked = socketSince = 0;
+    const s = socket; socket = null; asked = socketSince = lastAsked = 0;
     if (s) { try { s.close(); } catch {} }
   }
   function stopSocket() { connection('paused'); detachSocket(); }
@@ -187,7 +191,8 @@
       return;
     }
     if (asked) { if (Date.now() - asked > 6000) failedSocket(socket); return; }
-    asked = Date.now(); try { socket.send('metrics'); } catch { failedSocket(socket); }
+    if (Date.now() - lastAsked < 1000) return; // open/resume can coincide with the regular tick
+    asked = lastAsked = Date.now(); try { socket.send('metrics'); } catch { failedSocket(socket); }
   }
   function render(d) {
     const ram = d.ram_total_mib > 0 ? d.ram_used_mib / d.ram_total_mib * 100 : -1;

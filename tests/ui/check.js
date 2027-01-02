@@ -23,7 +23,7 @@ const init=`(()=>{window.__power=[];window.__hits=[];window.__wsCount=0;const W=
  await p.waitForTimeout(13000);
  ok('silent WebSocket recovers',await p.evaluate(`__wsCount>${oldSocketCount}&&document.getElementById("connection").dataset.state==="connected"`));
  await p.evaluate("window.dispatchEvent(new Event('offline'));window.dispatchEvent(new Event('online'))");
- await p.waitForTimeout(1000);
+ await p.waitForTimeout(3000);
  ok('network return reconnects promptly',await p.evaluate('document.getElementById("connection").dataset.state==="connected"'));
  await shot('home');
  await p.tap('#power');await p.waitForTimeout(200);
@@ -55,7 +55,7 @@ const init=`(()=>{window.__power=[];window.__hits=[];window.__wsCount=0;const W=
  ok('year closed',await p.evaluate('!document.getElementById("year-dialog").open'));
  await go(3);await shot('perf');const before=(await p.evaluate('__hits.filter(h=>h.includes("usage")).length'));ok('no app scan while closed',before===0);
  await p.tap('#side-cpu');await p.waitForTimeout(3000);await shot('cpu');ok('cpu rows',await p.locator('#p-cpu-apps .row').count()>=2);
- await p.tap('#side-ram');await p.waitForTimeout(1800);await shot('ram');ok('ram rows',await p.locator('#p-ram-apps .row').count()===6);
+ await p.tap('#side-ram');await p.waitForTimeout(3800);await shot('ram');ok('ram rows',await p.locator('#p-ram-apps .row').count()===6);
  await p.tap('#side-ram');await p.waitForTimeout(600);const n=(await p.evaluate('__hits.filter(h=>h.includes("usage")).length'));await p.waitForTimeout(5200);ok('closing stops the scan',(await p.evaluate('__hits.filter(h=>h.includes("usage")).length'))===n&&await p.getAttribute('#perf','data-open')===null);
  await go(4);await shot('music');ok('lyrics shown',await p.locator('#music.words').count()===1);ok('right line',(await p.textContent('#lines .cur'))==='The line being sung glows here');
  await p.tap('#sound');await p.waitForTimeout(700);const lit=await p.locator('#sound i.on').count();await p.tap('#sound');await p.waitForTimeout(200);ok('sound bars start and stop',lit>10&&await p.locator('#sound i.on').count()===0);
