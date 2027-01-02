@@ -140,3 +140,7 @@ Ctrl+C stops POP. No services installed. To return to fully working v0.1 with it
 ### RC2 Android rolling candidate
 
 Adaptive landscape pages, eight-digit pairing code, permanent server trust and local revocation. Owner-signed APK updates are staged from CI using `bash scripts/android-update.sh` and explicitly installed from the Android Back menu. See [Android setup and signing](docs/ANDROID.md). Physical layout, battery, memory and installation validation remain required; no stable release has been published.
+
+### RC3 dashboard refinement
+
+Original clock, label and button proportions return, with a left-shifted compass and Home-only rotating arc, root-filesystem capacity and live WSS status. Workspace rows have an explicit double-tap graceful close control (locally enabled desktop controls only). Tap GitHub streak for a 365-day cached heatmap; missing days remain unknown, and POP makes no new GitHub requests. Music remains as RC2. The native version increments to 3 for owner-signed rolling-update validation. Physical phone layout, upgrade persistence and resource measurements still require owner validation.

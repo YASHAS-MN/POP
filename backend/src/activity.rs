@@ -93,6 +93,8 @@ fn github(days: &[String]) -> Option<Value> {
     let mut result=streak(days,&entries)?;
     // Newest first; 13 weeks plus the days of a partial week. null = not in the cache.
     result["recent"]=days.iter().take(97).map(|d|entries.get(d.as_str()).map(|n|(*n).min(1000))).collect::<Vec<_>>().into();
+    // Same bounded read, no new network fetches or timer. Missing days stay null.
+    result["year"]=days.iter().take(365).map(|d|entries.get(d.as_str()).map(|n|(*n).min(1000))).collect::<Vec<_>>().into();
     Some(result)
 }
 pub fn productivity() -> Value {

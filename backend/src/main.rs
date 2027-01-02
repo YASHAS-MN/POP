@@ -221,7 +221,7 @@ async fn http(State(app):State<Shared>,req:Request)->Response{
             if !permit(&app.last_switch,Duration::from_millis(750)){return plain(StatusCode::TOO_MANY_REQUESTS,"Busy")}
             if activity::action(id).await{js(StatusCode::OK,json!({"ok":true}))}else{plain(StatusCode::SERVICE_UNAVAILABLE,"Player unavailable")}
         }
-        "/api/focus"|"/api/action"=>{
+        "/api/focus"|"/api/window/close"|"/api/action"=>{
             if !authorized(&app,req.headers()){return deny()}
             if !app.desktop_controls{return plain(StatusCode::FORBIDDEN,"Desktop controls disabled locally")}
             let token=cookie(req.headers()).unwrap_or_default();
@@ -230,7 +230,7 @@ async fn http(State(app):State<Shared>,req:Request)->Response{
             let Some(id)=v.get("id").and_then(Value::as_str)else{return plain(StatusCode::BAD_REQUEST,"Missing action")};
             if path=="/api/action"&&id!="desktop"&&hypr::command(id).is_none(){return plain(StatusCode::BAD_REQUEST,"Unknown action")}
             if !permit(&app.last_switch,Duration::from_millis(750)){return plain(StatusCode::TOO_MANY_REQUESTS,"Busy")}
-            let result=if path=="/api/focus"{hypr::focus(id).await}else{hypr::action(id).await};
+            let result=match path.as_str(){"/api/focus"=>hypr::focus(id).await,"/api/window/close"=>hypr::close(id).await,_=>hypr::action(id).await};
             match result{Ok(())=>js(StatusCode::OK,json!({"ok":true})),Err(_)=>plain(StatusCode::SERVICE_UNAVAILABLE,"Action unavailable")}
         }
         "/api/power/prepare"|"/api/power/confirm"=>{

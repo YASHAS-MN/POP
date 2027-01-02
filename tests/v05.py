@@ -64,6 +64,7 @@ def run():
                 get("/api/usage/"+kind,429);time.sleep(1.05)
             a=get("/api/activity");assert a["screen"]["apps"][0]=={"name":"Chrome","seconds":9600}
             r=a["github"]["recent"];assert len(r)==97 and r[:4]==[2,1,4,0] and a["github"]["days"]==3
+            year=a["github"]["year"];assert len(year)==365 and year[:97]==r and year[199] is not None and year[200] is None
             n=get("/api/media")["now"];assert n["position"]==61.5 and n["length"]==180
             l=get("/api/lyrics");assert l["lines"][0]==[40.0,"This is where the words go"] and len(l["lines"])==5
             assert len(calls())==1

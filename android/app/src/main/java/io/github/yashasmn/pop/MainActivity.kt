@@ -125,7 +125,7 @@ class MainActivity : Activity() {
                 javaScriptCanOpenWindowsAutomatically = false
                 setSupportMultipleWindows(false)
                 setGeolocationEnabled(false)
-                userAgentString += " POPAndroid/1.0-rc2"
+                userAgentString += " POPAndroid/1.0-rc3"
                 cacheMode = WebSettings.LOAD_DEFAULT
             }
             CookieManager.getInstance().setAcceptCookie(true)
@@ -258,7 +258,7 @@ class MainActivity : Activity() {
                 }
             })
         }
-        val d = AlertDialog.Builder(this).setTitle("POP 1.0.0-rc.2")
+        val d = AlertDialog.Builder(this).setTitle("POP 1.0.0-rc.3")
             .setView(content)
             .setPositiveButton("Connect", null)
             .setNegativeButton("Cancel", null)
@@ -316,7 +316,7 @@ class MainActivity : Activity() {
     override fun onBackPressed() {
         if (failed || server?.permits(web.url.orEmpty()) != true) return connectionDialog()
         web.evaluateJavascript(
-            "(function(){var el=document.getElementById('power-menu');" +
+            "(function(){var y=document.getElementById('year-dialog');if(y&&y.open){y.close();return true;}var el=document.getElementById('power-menu');" +
                 "if(el&&el.open){document.getElementById('power-cancel').click();return true;}return false;})()"
         ) { result -> if (result != "true") connectionDialog() }
     }
