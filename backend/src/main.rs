@@ -120,7 +120,9 @@ async fn http(State(app):State<Shared>,req:Request)->Response{
                     if f.metadata().is_ok_and(|m|m.is_file()&&m.len()>0&&m.len()<=2*1024*1024){
                         let mut data=Vec::new();
                         if f.take(2*1024*1024+1).read_to_end(&mut data).is_ok()&&data.len()<=2*1024*1024{
-                            return response(StatusCode::OK,"application/vnd.android.package-archive",data)
+                            let mut r=response(StatusCode::OK,"application/vnd.android.package-archive",data);
+                            r.headers_mut().insert("content-disposition",HeaderValue::from_static("attachment; filename=POP.apk"));
+                            return r
                         }
                     }
                 }

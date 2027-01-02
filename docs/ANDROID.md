@@ -85,6 +85,10 @@ The permanently signed channel uses package `io.github.yashasmn.pop`. In
 contrast, the disposable CI test channel uses `io.github.yashasmn.pop.test`
 and cannot update the previous RC1 test APK in place. Install the permanent
 channel once, pair again once, then future APK updates retain WebView data.
+For the first installation without moving a file manually, stage the owner-signed
+APK below, pair in your phone browser at the same HTTPS origin using the code,
+then open `/api/android/update` on that origin and approve installation.
+Pair the permanent app afterward (which replaces the browser session).
 Run `bash scripts/android-signing.sh` once as the repository owner (requires
 GitHub CLI authenticated with repository secret permission, keytool and
 OpenSSL). It generates the owner-controlled key locally, stores only encrypted

@@ -13,6 +13,10 @@ chmod 700 "$dir"
 key="$dir/pop.p12"
 password="$dir/password"
 if [[ ! -e $key && ! -e $password ]]; then
+    existing=$(gh secret list -R "$repo")
+    if grep -Eq '^POP_ANDROID_(KEYSTORE|KEY_PASSWORD)[[:space:]]' <<< "$existing"; then
+        echo 'A signing identity already exists on GitHub. Recover the owner backup instead of replacing it.' >&2; exit 1
+    fi
     openssl rand -hex 32 > "$password"
     keytool -genkeypair -storetype PKCS12 -keystore "$key" -storepass:file "$password" -keypass:file "$password" \
         -alias pop -keyalg RSA -keysize 3072 -validity 10000 -dname "CN=POP Android"

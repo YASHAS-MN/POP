@@ -35,8 +35,20 @@ def run():
         try:
             ticket=trial.start();paths=("/api/usage/cpu","/api/usage/ram","/api/lyrics")
             for p in paths:assert trial.request("GET",p)[0]==401,p
-            _,h,_=trial.request("POST","/api/pair",body={"ticket":ticket})
+            assert trial.request("GET","/api/android/update")[0]==401
+            code=f"{int(ticket[:8],16)%100_000_000:08d}"
+            status,h,_=trial.request("POST","/api/pair",body={"ticket":code})
+            assert status==200
+            assert trial.request("POST","/api/pair",body={"ticket":ticket})[0]==401
             cookie=next(v for k,v in h.items() if k.lower()=="set-cookie").split(";",1)[0]
+            assert trial.request("GET","/api/android/update",cookie)[0]==404
+            apk=trial.state/"android-update.apk";apk.write_bytes(b"test APK payload")
+            status,headers,data=trial.request("GET","/api/android/update",cookie)
+            assert status==200 and data==b"test APK payload" and headers["content-type"]=="application/vnd.android.package-archive"
+            assert trial.request("GET","/api/android/update")[0]==401
+            apk.write_bytes(b"x"*(2*1024*1024+1))
+            assert trial.request("GET","/api/android/update",cookie)[0]==404
+            apk.unlink()
             for p in paths:assert trial.request("GET",p,cookie)[0]==403,p
             assert calls()==[]
             s=json.loads(trial.request("GET","/api/session",cookie)[2]);assert not s["can_control"] and not s["can_power"]
