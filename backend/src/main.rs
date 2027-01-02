@@ -221,7 +221,7 @@ async fn http(State(app):State<Shared>,req:Request)->Response{
             if !permit(&app.last_switch,Duration::from_millis(750)){return plain(StatusCode::TOO_MANY_REQUESTS,"Busy")}
             if activity::action(id).await{js(StatusCode::OK,json!({"ok":true}))}else{plain(StatusCode::SERVICE_UNAVAILABLE,"Player unavailable")}
         }
-        "/api/focus"|"/api/action"=>{
+        "/api/focus"|"/api/window/close"|"/api/action"=>{
             if !authorized(&app,req.headers()){return deny()}
             if !app.desktop_controls{return plain(StatusCode::FORBIDDEN,"Desktop controls disabled locally")}
             let token=cookie(req.headers()).unwrap_or_default();
@@ -230,7 +230,7 @@ async fn http(State(app):State<Shared>,req:Request)->Response{
             let Some(id)=v.get("id").and_then(Value::as_str)else{return plain(StatusCode::BAD_REQUEST,"Missing action")};
             if path=="/api/action"&&id!="desktop"&&hypr::command(id).is_none(){return plain(StatusCode::BAD_REQUEST,"Unknown action")}
             if !permit(&app.last_switch,Duration::from_millis(750)){return plain(StatusCode::TOO_MANY_REQUESTS,"Busy")}
-            let result=if path=="/api/focus"{hypr::focus(id).await}else{hypr::action(id).await};
+            let result=match path.as_str(){"/api/focus"=>hypr::focus(id).await,"/api/window/close"=>hypr::close(id).await,_=>hypr::action(id).await};
             match result{Ok(())=>js(StatusCode::OK,json!({"ok":true})),Err(_)=>plain(StatusCode::SERVICE_UNAVAILABLE,"Action unavailable")}
         }
         "/api/power/prepare"|"/api/power/confirm"=>{
@@ -279,7 +279,7 @@ async fn spectrum_ws(State(app):State<Shared>,h:HeaderMap,ws:WebSocketUpgrade)->
 }
 async fn session(mut s:WebSocket,app:Shared,token:String,_slot:OwnedSemaphorePermit){
     let mut last:Option<Instant>=None;
-    while let Ok(Some(Ok(msg)))=timeout(Duration::from_secs(90),s.recv()).await {
+    while let Ok(Some(Ok(msg)))=timeout(Duration::from_secs(15),s.recv()).await {
         if !app.auth.lock().expect("auth lock").authorized(&token){let _=s.send(Message::Close(None)).await;break}
         match msg{
             Message::Text(t) if t.as_str()=="metrics"=>{
@@ -293,15 +293,16 @@ async fn session(mut s:WebSocket,app:Shared,token:String,_slot:OwnedSemaphorePer
         }
     }
 }
-struct Config{ip:Ipv4Addr,port:u16,web:PathBuf,state:PathBuf,pair:bool,revoke:bool,controls:bool,desktop_controls:bool,power_controls:bool,hostname:Option<String>,interface:Option<String>,managed:bool}
+struct Config{ip:Ipv4Addr,port:u16,web:PathBuf,state:PathBuf,pair:bool,revoke:bool,controls:bool,desktop_controls:bool,power_controls:bool,hostname:Option<String>,interface:Option<String>,managed:bool,watch_address:bool}
 fn config()->Result<Config,Box<dyn std::error::Error>>{
     let state=std::env::var_os("XDG_STATE_HOME").map(PathBuf::from).or_else(||std::env::var_os("HOME").map(|h|PathBuf::from(h).join(".local/state"))).ok_or("HOME unavailable")?.join("pop");
-    let mut c=Config{ip:Ipv4Addr::LOCALHOST,port:8733,web:"web".into(),state,pair:false,revoke:false,controls:false,desktop_controls:false,power_controls:false,hostname:None,interface:None,managed:false};
+    let mut c=Config{ip:Ipv4Addr::LOCALHOST,port:8733,web:"web".into(),state,pair:false,revoke:false,controls:false,desktop_controls:false,power_controls:false,hostname:None,interface:None,managed:false,watch_address:false};
     let mut a=std::env::args().skip(1);
     while let Some(k)=a.next(){match k.as_str(){
         "--hostname"=>c.hostname=Some(a.next().ok_or("missing hostname")?),
         "--lan-interface"=>c.interface=Some(a.next().ok_or("missing interface")?),
         "--managed"=>c.managed=true,
+        "--watch-address"=>c.watch_address=true,
         "--enable-desktop-controls"=>{c.controls=true;c.desktop_controls=true},
         "--enable-power-controls"=>c.power_controls=true,
         "--pair"=>c.pair=true,"--revoke"=>c.revoke=true,"--enable-workspace-switch"=>c.controls=true,
@@ -311,6 +312,7 @@ fn config()->Result<Config,Box<dyn std::error::Error>>{
         "--state-dir"=>c.state=a.next().ok_or("missing state path")?.into(),
         _=>return Err(format!("Unknown option {k}").into())
     }}
+    if c.watch_address&&(!c.managed||c.interface.is_none()){return Err("Address watch requires managed LAN mode".into())}
     if c.power_controls&&!c.desktop_controls{return Err("Power controls require desktop controls".into())}
     if c.hostname.as_ref().is_some_and(|h|!lan::valid_hostname(h)) ||
        c.interface.as_ref().is_some_and(|i|!lan::valid_interface(i)) ||
@@ -353,6 +355,15 @@ fn publish_pair(origin:&str,ticket:&str,managed:Option<&Path>)->std::io::Result<
 async fn main()->Result<(),Box<dyn std::error::Error>>{
     if unsafe{libc::geteuid()}==0{return Err("Run POP as your normal desktop user, not root".into())}
     let c=config()?;
+    // Subscribe before checking the startup address, closing the race between
+    // certificate creation in service-run.sh and opening the listening socket.
+    let address_events=if c.watch_address{
+        let events=lan::AddressEvents::new()?;
+        if lan::current_ip(c.interface.as_deref().unwrap())?!=c.ip{
+            return Err("LAN address changed during TLS preparation; restart required".into())
+        }
+        Some(events)
+    }else{None};
     let (auth,ticket)=Auth::open(&c.state,c.pair,c.revoke)?;
     let acceptor=tls(&c.state)?;
     let bind=if c.interface.is_some(){Ipv4Addr::UNSPECIFIED}else{c.ip};
@@ -390,6 +401,19 @@ async fn main()->Result<(),Box<dyn std::error::Error>>{
             _=pair_signal.recv()=>{
                 let t=app.auth.lock().expect("auth lock").issue_ticket()?;
                 publish_pair(&origin,&t,managed.as_deref())?;
+            },
+            event=async{
+                match &address_events{
+                    Some(events)=>events.changed().await,
+                    None=>std::future::pending::<std::io::Result<()>>().await
+                }
+            }=>{
+                event?;
+                if lan::current_ip(c.interface.as_deref().unwrap())?!=c.ip{
+                    // systemd restarts the same service, regenerating only its
+                    // leaf when needed. Auth's lock is released by process exit.
+                    return Err("LAN address changed; refreshing TLS through managed restart".into())
+                }
             },
             incoming=listener.accept()=>{
                 // One failed accept (for example, too many open files) must not end the service.

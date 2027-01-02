@@ -83,9 +83,13 @@
   }
   // Reads for the page that is open. Anything that arrives after leaving it is dropped.
   const busy = new Set(), due = {};
+  let usageDue = 0;
   async function pull(path, every, where, use, limit) {
     const here = page;
     if (!where.includes(here) || !on(here) || busy.has(path) || Date.now() < (due[path] || 0)) return;
+    const isUsage = path.startsWith('/api/usage/');
+    if (isUsage && (Date.now() < usageDue || [...busy].some(p => p.startsWith('/api/usage/')))) return;
+    if (isUsage) usageDue = Date.now() + 1250; // backend shares one CPU/RAM rate limiter
     busy.add(path); due[path] = Date.now() + every;
     try {
       const r = await api(path, {}, limit);
@@ -141,30 +145,59 @@
   }
 
   // ---- Live numbers (home and performance) ---------------------------------------
-  let socket = null, asked = 0;
+  let socket = null, asked = 0, socketSince = 0, lastAsked = 0;
+  function connection(state) {
+    const indicator = $('connection');
+    if (indicator.dataset.state === state) return;
+    indicator.dataset.state = state;
+    indicator.lastElementChild.textContent = {connected:'Connected', waiting:'Connecting', reconnecting:'Reconnecting', paused:'Paused'}[state];
+  }
   const wantSocket = () => on('home') || on('perf');
-  function stopSocket() { asked = 0; if (socket) { const s = socket; socket = null; s.close(); } }
+  function detachSocket() {
+    const s = socket; socket = null; asked = socketSince = lastAsked = 0;
+    if (s) { try { s.close(); } catch {} }
+  }
+  function stopSocket() { connection('paused'); detachSocket(); }
+  function failedSocket(s) {
+    if (socket !== s) return;
+    detachSocket();
+    if (!wantSocket()) return;
+    connection('reconnecting'); online(false);
+    retryAt = Date.now() + wait; wait = Math.min(wait * 2, 15000);
+    // A failed upgrade may indicate a revoked session; never probe in the background.
+    api('/api/session').catch(() => {});
+  }
+  function networkReturned() {
+    if (!visible()) return;
+    retryAt = 0; wait = 1000;
+    if (wantSocket()) detachSocket();
+    refresh();
+  }
   function metrics() {
     if (!wantSocket()) return stopSocket();
     if (!socket) {
-      if (Date.now() < retryAt) return;
-      const s = socket = new WebSocket('wss://' + location.host + '/api/ws');
+      if (Date.now() < retryAt) { connection('reconnecting'); return; }
+      connection('waiting');
+      let s;
+      try { s = socket = new WebSocket('wss://' + location.host + '/api/ws'); } catch { retryAt = Date.now() + wait; wait = Math.min(wait * 2, 15000); online(false); return; }
+      socketSince = Date.now();
       s.onopen = () => { if (socket === s) metrics(); };
-      s.onmessage = e => { if (socket !== s) return; asked = 0; wait = 1000; online(true); try { render(JSON.parse(e.data)); } catch { s.close(); } };
-      s.onclose = () => {
-        if (socket !== s) return;
-        socket = null; asked = 0; online(false); retryAt = Date.now() + wait; wait = Math.min(wait * 2, 15000);
-        setTimeout(() => api('/api/session').catch(() => {}), 300); // notices a removed pairing
-      };
+      s.onmessage = e => { if (socket !== s) return; asked = 0; wait = 1000; retryAt = 0; online(true); try { render(JSON.parse(e.data)); connection('connected'); } catch { s.close(); } };
+      s.onclose = s.onerror = () => failedSocket(s);
       return;
     }
-    if (socket.readyState !== WebSocket.OPEN) return;
-    if (asked) { if (Date.now() - asked > 6000) socket.close(); return; }
-    asked = Date.now(); socket.send('metrics');
+    if (socket.readyState !== WebSocket.OPEN) {
+      if (Date.now() - socketSince > 6000 || socket.readyState >= WebSocket.CLOSING) failedSocket(socket);
+      return;
+    }
+    if (asked) { if (Date.now() - asked > 6000) failedSocket(socket); return; }
+    if (Date.now() - lastAsked < 1000) return; // open/resume can coincide with the regular tick
+    asked = lastAsked = Date.now(); try { socket.send('metrics'); } catch { failedSocket(socket); }
   }
   function render(d) {
     const ram = d.ram_total_mib > 0 ? d.ram_used_mib / d.ram_total_mib * 100 : -1;
-    for (const [id, v] of [['cpu',d.cpu],['ram',ram],['gpu',d.amd_gpu],['battery',d.battery]]) { show(id, percent(v)); fill($(id + '-bar'), v / 100); }
+    const storage = d.storage_total_gib > 0 && d.storage_used_gib >= 0 ? d.storage_used_gib / d.storage_total_gib * 100 : -1;
+    for (const [id, v] of [['cpu',d.cpu],['ram',ram],['gpu',d.amd_gpu],['storage',storage],['battery',d.battery]]) { show(id, percent(v)); fill($(id + '-bar'), v / 100); }
     show('temp', d.cpu_temp_available ? Math.round(d.cpu_temp) + '°C' : '--');
     show('down', rate(d.net_down_bps)); show('up', rate(d.net_up_bps));
     show('p-ram-sub', d.ram_total_mib > 0 ? (d.ram_used_mib / 1024).toFixed(1) + ' of ' + (d.ram_total_mib / 1024).toFixed(1) + ' GB' : '');
@@ -242,6 +275,16 @@
 
   // ---- Workspaces ----------------------------------------------------------------
   const spaces = all('#spaces button'), launch = all('[data-action]');
+  let closePending = null, closeTimer = 0;
+  function clearClose() {
+    clearTimeout(closeTimer);
+    if (closePending) {
+      closePending.button.textContent = '×';
+      closePending.button.classList.remove('armed');
+      closePending = null;
+    }
+    show('window-status', '');
+  }
   function desktop(d) {
     spaces.forEach((b, i) => {
       const w = d && d.workspaces.find(w => w.id === i + 1);
@@ -251,12 +294,31 @@
     launch.forEach(b => { b.disabled = !d || !d.can_control; });
     const list = d ? d.windows : [], key = d ? JSON.stringify([d.can_control, list]) : 'off', root = $('windows');
     if (root.key === key) return;
-    root.key = key;
+    root.key = key; clearClose();
     root.replaceChildren(...list.map(w => {
-      const b = el('button', w.focused ? 'here' : '');
+      const row = el('div', 'window-row'), b = el('button', 'window-focus' + (w.focused ? ' here' : ''));
       b.append(el('i'), el('span', '', w.name || w.class), el('b', '', w.workspace > 0 ? String(w.workspace) : ''));
-      b.addEventListener('click', async () => { await send('/api/focus', {id:w.id}); soon('/api/desktop'); });
-      return b;
+      b.disabled = !d.can_control;
+      b.addEventListener('click', async () => { clearClose(); await send('/api/focus', {id:w.id}); soon('/api/desktop'); });
+      const close = el('button', 'window-close', '×');
+      close.type = 'button'; close.disabled = !d.can_control;
+      close.setAttribute('aria-label', 'Close ' + (w.name || w.class));
+      close.addEventListener('click', async () => {
+        if (!on('desktop') || !d.can_control) return;
+        const age = closePending?.button === close ? Date.now() - closePending.at : -1;
+        if (age >= 350 && age <= 3500) {
+          clearClose(); close.disabled = true;
+          const result = await send('/api/window/close', {id:w.id});
+          close.disabled = false; show('window-status', result?.ok ? 'Close requested' : 'Close refused');
+          soon('/api/desktop');
+          closeTimer = setTimeout(clearClose, 3000);
+        } else if (age < 0 || age > 3500) {
+          clearClose(); closePending = {button:close,at:Date.now()};
+          close.textContent = '✓'; close.classList.add('armed');
+          show('window-status', 'Tap ✓ to close'); closeTimer = setTimeout(clearClose, 3500);
+        }
+      });
+      row.append(b, close); return row;
     }));
     if (!list.length) root.append(el('p', '', !d ? 'Desktop not available' : d.can_control ? 'Nothing open' : 'Turn on controls on the PC'));
   }
@@ -269,19 +331,53 @@
   }));
 
   // ---- Today ------------------------------------------------------------------------
+  const yearDialog = $('year-dialog');
+  let activityData = null;
+  function paintYear(root, data, count) {
+    const g = data?.github, values = count === 13 ? g?.recent : g?.year;
+    const [y,m,day] = (data?.date || '').split('-').map(Number);
+    const week = y ? new Date(y,m-1,day).getDay() : 6;
+    if (!root.children.length) table(root, 'y', count, 7);
+    [...root.children].forEach((u,w) => [...u.children].forEach((c,n) => {
+      const ago = (count-1-w)*7 + week - n, v = values?.[ago];
+      const beyond = ago < 0 || (count === 53 && ago >= 365);
+      c.className = beyond ? 'none' : v == null ? 'unknown' : 'v' + Math.min(4,v) + (ago === 0 ? ' today' : '');
+      if (!beyond && y) {
+        const date = new Date(y,m-1,day-ago);
+        c.title = date.toLocaleDateString('en-GB') + ': ' + (v == null ? 'Not cached' : v + ' contributions');
+      }
+    }));
+    if (count === 53) {
+      const months = $('year-months'); months.replaceChildren();
+      if (y) for (let w=0;w<53;w++) {
+        const sunday = new Date(y,m-1,day-((52-w)*7+week));
+        if (sunday.getDate() <= 7) {
+          const b=el('span','',sunday.toLocaleDateString('en-GB',{month:'short'}));
+          b.style.gridColumn=String(w+1); months.append(b);
+        }
+      }
+      const known = values?.filter(v => v != null).length || 0;
+      show('year-summary', known ? known + ' of 365 days cached' + (g.stale ? ' · Last update ' + g.as_of : '') : 'No annual contribution history cached on the PC');
+    }
+  }
+  function openYear() {
+    if (!on('today') || yearDialog.open) return;
+    paintYear($('year-full'),activityData,53); yearDialog.showModal();
+  }
+  for (const id of ['today-streak','year-note']) $(id).addEventListener('click',openYear);
+  $('year-close').addEventListener('click',()=>yearDialog.close());
+  yearDialog.addEventListener('click',e=>{if(e.target===yearDialog)yearDialog.close();});
   function activity(d) {
+    activityData = d;
     const s = d && d.screen, g = d && d.github;
     show('screen', s ? time(s.seconds) : '--');
     if (s) { const m = Math.floor(s.seconds / 60); number('today-screen', m >= 60 ? [[String(Math.floor(m / 60)),'h'],[String(m % 60).padStart(2,'0'),'m']] : [[String(m),'m']]); }
     else number('today-screen', [['--','']]);
     appRows($('today-apps'), s ? s.apps.map(a => ({name:a.name, part:a.seconds, text:time(a.seconds)})) : [], 22);
     number('today-streak', g && !g.stale ? [[g.days + (g.at_least ? '+' : ''), g.days === 1 ? 'day' : 'days']] : [['--','']]);
-    show('year-note', !g ? 'No GitHub data on the PC' : g.stale ? 'Last update ' + g.as_of : 'Last 3 months');
-    const [y, m, day] = (d && d.date || '').split('-').map(Number), week = y ? new Date(y, m - 1, day).getDay() : 6;
-    all('#year u').forEach((u, w) => [...u.children].forEach((c, n) => {
-      const ago = (12 - w) * 7 + week - n, v = g && g.recent ? g.recent[ago] || 0 : 0;
-      c.className = ago < 0 ? 'none' : 'v' + Math.min(4, v) + (ago === 0 ? ' today' : '');
-    }));
+    show('year-note', !g ? 'No GitHub data · View year' : g.stale ? 'Last update ' + g.as_of + ' · View year' : 'Last 3 months · View year');
+    paintYear($('year'),d,13);
+    if (yearDialog.open) paintYear($('year-full'),d,53);
   }
 
   // ---- Performance: tap a side to open it -----------------------------------------
@@ -370,6 +466,8 @@
     if (!visible() || page !== 'music') stopSound();
     if (!wantSocket()) stopSocket();
     if (page !== 'home' || !visible()) closePower();
+    if (page !== 'desktop' || !visible()) clearClose();
+    if ((page !== 'today' || !visible()) && yearDialog.open) yearDialog.close();
     stay(); tick();
   }
   setInterval(tick, 2500);
@@ -393,7 +491,7 @@
     root.setProperty('--s', String(scale));
     root.setProperty('--ex', Math.max(0, w / scale - 892) + 'px');
     root.setProperty('--ey', Math.max(0, h / scale - 412) + 'px');
-    if (h > w) closePower();
+    if (h > w) { closePower(); if (yearDialog.open) yearDialog.close(); }
     deck.scrollLeft = names.indexOf(page) * deck.clientWidth;
   }
   let minute = -1;
@@ -434,10 +532,13 @@
   document.addEventListener('visibilitychange', refresh);
   if (nativeWrapper) {
     addEventListener('pop-native-pause', () => { nativePaused = true; refresh(); });
-    addEventListener('pop-native-resume', () => { nativePaused = false; fit(); refresh(); });
+    addEventListener('pop-native-resume', () => { const wasPaused = nativePaused; nativePaused = false; fit(); if (wasPaused) networkReturned(); else refresh(); });
+    addEventListener('pop-native-network', networkReturned);
   }
   addEventListener('pagehide', () => { closePower(); stopSocket(); stopSound(); });
   addEventListener('pageshow', refresh);
+  addEventListener('online', networkReturned);
+  addEventListener('offline', () => { if (visible()) { detachSocket(); connection('reconnecting'); online(false); } });
   setInterval(clock, 1000); clock(); fit();
   const ticket = location.hash.slice(1);
   if (location.hash) history.replaceState(null, '', location.pathname);

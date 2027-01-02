@@ -1,6 +1,6 @@
 const open=require('./cdp.js');const [,,origin,ticket,out]=process.argv;
 // Power replies are faked inside the page and the server runs WITHOUT power control: a restart can never happen.
-const init=`(()=>{window.__power=[];window.__hits=[];const f=window.fetch;window.fetch=async(u,o)=>{u=String(u);__hits.push(u);
+const init=`(()=>{window.__power=[];window.__hits=[];window.__wsCount=0;const W=window.WebSocket;window.WebSocket=class extends W{constructor(...a){super(...a);if(String(a[0]).endsWith('/api/ws'))__wsCount++}send(d){if(d==='metrics'&&window.__dropNextMetric){window.__dropNextMetric=false;return}return super.send(d)}};const f=window.fetch;window.fetch=async(u,o)=>{u=String(u);__hits.push(u);
  if(u.startsWith('/api/power/')){__power.push(u.split('/').pop()+' '+o.body);return new Response(JSON.stringify({ok:true,challenge:'a'.repeat(64)}),{status:200})}
  const r=await f(u,o);if(u==='/api/session'&&r.ok){const j=await r.json();j.can_power=true;return new Response(JSON.stringify(j),{status:200})}return r}})()`;
 (async()=>{
@@ -11,6 +11,24 @@ const init=`(()=>{window.__power=[];window.__hits=[];const f=window.fetch;window
  await p.goto(origin+'/#'+ticket);await p.waitForTimeout(3500);
  ok('paired, no pairing screen',await p.isHidden('#auth'));ok('ticket removed from address',!(await p.evaluate('location.hash')));
  ok('live numbers',/%/.test(await p.textContent('#cpu')));ok('screen time',/10h 0m/.test(await p.textContent('#screen')));
+ ok('original sizes retained',await p.evaluate('getComputedStyle(document.querySelector(".time")).fontSize==="112px"&&getComputedStyle(document.querySelector(".meters .row")).fontSize==="14px"'));
+ ok('storage bar and live connection',await p.evaluate('document.getElementById("storage").textContent.endsWith("%")&&document.getElementById("connection").dataset.state==="connected"'));
+ const matrix=selector=>p.evaluate(`(()=>{const m=document.querySelector('${selector}').getScreenCTM();return [m.a,m.b,m.c,m.d]})()`);
+ const sampleOrbit=()=>p.evaluate(`(()=>{const ring=document.querySelector('.orbit-ring'),tip=ring.querySelector('.mac'),box=tip.getBoundingClientRect(),svg=ring.querySelector('svg'),center=svg.createSVGPoint();center.x=966;center.y=987;const c=center.matrixTransform(svg.getScreenCTM()),a=center.matrixTransform(document.querySelector('.compass-art').getScreenCTM());return {html:ring.namespaceURI==='http://www.w3.org/1999/xhtml',duration:getComputedStyle(ring).animationDuration,transform:getComputedStyle(ring).transform,x:box.x+box.width/2,y:box.y+box.height/2,cx:c.x-a.x,cy:c.y-a.y,vx:box.x+box.width/2-a.x,vy:box.y+box.height/2-a.y}})()`);
+ const beforeOrbit=await sampleOrbit(),artBefore=await matrix('.compass-art');
+ await p.waitForTimeout(1100);
+ const afterOrbit=await sampleOrbit(),artAfter=await matrix('.compass-art');
+ ok('HTML ring rotates with its visible tip',beforeOrbit.html&&beforeOrbit.duration==='60s'&&beforeOrbit.transform!==afterOrbit.transform&&Math.hypot(beforeOrbit.x-afterOrbit.x,beforeOrbit.y-afterOrbit.y)>3);
+ // Screen coordinates have positive Y downward; a negative cross product is counterclockwise.
+ ok('diamond leads in reversed orbit direction',beforeOrbit.vx*afterOrbit.vy-beforeOrbit.vy*afterOrbit.vx<0);
+ ok('only ring rotates around fixed compass center',Math.hypot(beforeOrbit.cx,beforeOrbit.cy)<1&&Math.hypot(afterOrbit.cx,afterOrbit.cy)<1&&JSON.stringify(artBefore)===JSON.stringify(artAfter));
+ const oldSocketCount=await p.evaluate('__wsCount');
+ await p.evaluate('window.__dropNextMetric=true');
+ await p.waitForTimeout(13000);
+ ok('silent WebSocket recovers',await p.evaluate(`__wsCount>${oldSocketCount}&&document.getElementById("connection").dataset.state==="connected"`));
+ await p.evaluate("window.dispatchEvent(new Event('offline'));window.dispatchEvent(new Event('online'))");
+ await p.waitForTimeout(3000);
+ ok('network return reconnects promptly',await p.evaluate('document.getElementById("connection").dataset.state==="connected"'));
  await shot('home');
  await p.tap('#power');await p.waitForTimeout(200);
  ok('power menu opens without a request',await p.evaluate('document.querySelector("#power-menu").open&&__power.length===0'));
@@ -28,12 +46,20 @@ const init=`(()=>{window.__power=[];window.__hits=[];const f=window.fetch;window
  await p.tap('#restart');await p.waitForTimeout(100);ok('expired confirmation requires new prepare',await p.evaluate('__power.length===8&&__power[7].startsWith("prepare")'));
  await p.tap('#power-cancel');
  await p.tap('#lock');await p.waitForTimeout(400);ok('lock',(await p.textContent('#ask'))==='Locked');
- await go(1);await shot('desktop');ok('two windows',await p.locator('#windows button').count()===2);ok('workspace 1 is here',await p.locator('#spaces .here').textContent()==='1');
+ await go(1);ok('ring animation stops away from Home',await p.evaluate('getComputedStyle(document.querySelector(".orbit-ring")).animationName==="none"'));await shot('desktop');ok('two windows',await p.locator('#windows .window-focus').count()===2);ok('workspace 1 is here',await p.locator('#spaces .here').textContent()==='1');
  await p.tap('#spaces button:nth-child(2)');await p.waitForTimeout(1600);ok('switch to 2',await p.locator('#spaces .here').textContent()==='2');
+ await p.tap('#windows .window-close');await p.waitForTimeout(100);
+ ok('first close tap only arms',await p.evaluate('__hits.filter(h=>h==="/api/window/close").length===0'));
+ await p.waitForTimeout(450);await p.tap('#windows .window-close');await p.waitForTimeout(400);
+ ok('confirmed close sends only close',await p.evaluate('__hits.filter(h=>h==="/api/window/close").length===1&&__hits.filter(h=>h==="/api/focus").length===0'));
  await go(2);await shot('today');ok('five apps',await p.locator('#today-apps .row').count()===5);ok('streak 3 days',(await p.textContent('#today-streak'))==='3days');ok('one today cell',await p.locator('#year .today').count()===1);
+ await p.tap('#today-streak');await p.waitForTimeout(250);
+ ok('year dialog with 365 displayed days',await p.evaluate('document.getElementById("year-dialog").open&&document.querySelectorAll("#year-full i:not(.none)").length===365&&document.querySelectorAll("#year-full .unknown").length===165'));
+ await shot('year');await p.tap('#year-close');
+ ok('year closed',await p.evaluate('!document.getElementById("year-dialog").open'));
  await go(3);await shot('perf');const before=(await p.evaluate('__hits.filter(h=>h.includes("usage")).length'));ok('no app scan while closed',before===0);
  await p.tap('#side-cpu');await p.waitForTimeout(3000);await shot('cpu');ok('cpu rows',await p.locator('#p-cpu-apps .row').count()>=2);
- await p.tap('#side-ram');await p.waitForTimeout(1800);await shot('ram');ok('ram rows',await p.locator('#p-ram-apps .row').count()===6);
+ await p.tap('#side-ram');await p.waitForTimeout(3800);await shot('ram');ok('ram rows',await p.locator('#p-ram-apps .row').count()===6);
  await p.tap('#side-ram');await p.waitForTimeout(600);const n=(await p.evaluate('__hits.filter(h=>h.includes("usage")).length'));await p.waitForTimeout(5200);ok('closing stops the scan',(await p.evaluate('__hits.filter(h=>h.includes("usage")).length'))===n&&await p.getAttribute('#perf','data-open')===null);
  await go(4);await shot('music');ok('lyrics shown',await p.locator('#music.words').count()===1);ok('right line',(await p.textContent('#lines .cur'))==='The line being sung glows here');
  await p.tap('#sound');await p.waitForTimeout(700);const lit=await p.locator('#sound i.on').count();await p.tap('#sound');await p.waitForTimeout(200);ok('sound bars start and stop',lit>10&&await p.locator('#sound i.on').count()===0);

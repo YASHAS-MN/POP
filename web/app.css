@@ -147,65 +147,106 @@ footer b{font-weight:400;color:#cfa9ff;font-variant-numeric:tabular-nums}
 .portrait{display:none;place-content:center;justify-items:center;gap:28px;color:#b18ae8;font-size:17px}
 .portrait img{width:62vw}
 @media (orientation:portrait) and (max-width:760px){.portrait{display:grid}}
-@media (prefers-reduced-motion:reduce){.live *{animation:none!important}}
+@media (prefers-reduced-motion:reduce){.live *{-webkit-animation:none!important;animation:none!important}}
 
 /* Adaptive composition: the logical stage fills available safe area and
    every page distributes widgets across the whole width and height. Percentages
    work on older system WebViews without container queries or dynamic-vh support. */
 #deck,#auth{inset:0;height:100%}
 #deck,#auth{inset:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px);height:auto}
-header{left:3%;right:3%;top:4%}
-h1{font-size:22px}header .now{font-size:24px}
-h2{font-size:18px;color:#b394e0}
-.l{left:3%}.r{left:53%}
-.row{grid-template-columns:100px minmax(0,1fr) 66px;font-size:17px}
-.bar{height:19px}
-.logo,#auth img{left:1%;top:3%;width:42%;height:94%;object-fit:contain}
+/* Keep the original logical type and control sizes. Surplus viewport width
+   goes into column separation and modestly wider tracks, not larger type. */
+header{left:4%;right:4%;top:5%}
+h1{font-size:18px}header .now{font-size:22px}
+h2{font-size:14px;color:#b394e0}
+.l{left:4%}.r{left:54%}
+.row{grid-template-columns:84px minmax(0,1fr) 62px;font-size:14px}
+.bar{height:15px}
+.logo{left:calc(6px + var(--ex,0px)*.04);top:50%;width:382px;height:387px;transform:translateY(-50%)}
 .logo>*{object-fit:contain}
-.time{left:46%;top:5%;font-size:120px;line-height:1;letter-spacing:-5px;white-space:nowrap}
-.date{left:46.5%;top:34%;font-size:22px}
-.power{right:3%;top:6%;gap:8px}
-.power button{width:56px;height:56px}
-.ask{right:3%;top:37%;font-size:15px}
-.meters{left:46.5%;right:3%;top:44%;bottom:13%;gap:8px;align-content:stretch;grid-auto-rows:1fr}
-footer{left:46.5%;right:3%;bottom:3%;font-size:15px;gap:5px;flex-wrap:wrap}
-.spaces{left:4%;right:4%;top:15%;height:24%;gap:9px}
-.spaces b{font-size:34px}
-#page-desktop h2{top:44%}
-.windows{left:3%;width:44%;top:52%;height:44%;padding:0 5px}
-.windows button,.windows p{height:56px;line-height:1.2;font-size:20px}
-.launch{left:52%;right:3%;top:50%;bottom:3%;grid-template-rows:repeat(2,minmax(0,1fr));row-gap:5px}
-.launch button{height:auto;min-height:0;gap:7px;font-size:16px}
-.launch svg{width:42px;height:42px}
-#page-today h2{top:16%}
-#page-today .big{top:23%;font-size:92px;line-height:1;letter-spacing:-4px;margin-left:0}
-#page-today .big s{font-size:28px;margin:0 7px 0 4px}
-.apps{left:3%;width:44%;top:49%;bottom:5%;gap:8px;grid-auto-rows:1fr}
-.apps .row,.side .row{font-size:17px}
-.apps .row b{font-size:16px}.apps .bar{height:18px}
-.year{left:55%;width:40%;top:49%;height:38%;gap:5px}
-.year u{gap:5px}
-#page-today .low{top:auto;bottom:4%;left:53%;font-size:16px}
-#perf{left:3%;right:3%;top:16%;bottom:4%;width:auto;height:auto;display:grid;grid-template-columns:1fr 1fr;gap:6%}
+/* Animate a normal HTML box, not SVG geometry. Old WebViews can composite
+   a fixed-size HTML transform even when nested SVG transforms are unreliable. */
+.logo .orbit-ring{position:absolute;top:0;right:0;bottom:0;left:0;width:100%;height:100%;-webkit-transform-origin:50% 52.9012346%;transform-origin:50% 52.9012346%;pointer-events:none}
+.orbit-art{display:block;width:100%;height:100%}
+.live .orbit-ring{-webkit-animation:orbit 60s linear infinite;animation:orbit 60s linear infinite;will-change:transform}
+@-webkit-keyframes orbit{from{-webkit-transform:translateZ(0) rotate(0deg)}to{-webkit-transform:translateZ(0) rotate(-360deg)}}
+@keyframes orbit{from{transform:translateZ(0) rotate(0deg)}to{transform:translateZ(0) rotate(-360deg)}}
+.live .sail{animation:none} /* one rotating circumference; no second competing arc */
+.time{left:44%;top:calc(39px + var(--ey,0px)*.14);font-size:112px;line-height:96px;letter-spacing:-4px;white-space:nowrap}
+.date{left:44.4%;top:calc(145px + var(--ey,0px)*.23);font-size:18px}
+.power{right:4%;top:calc(39px + var(--ey,0px)*.14);gap:10px}
+.power button{width:52px;height:52px}
+.ask{right:4%;top:calc(158px + var(--ey,0px)*.23);font-size:13px}
+.connection{left:44.4%;top:calc(14px + var(--ey,0px)*.08);display:flex;align-items:center;gap:6px;font-size:12px;color:#a995c4}
+.connection i{width:6px;height:6px;border-radius:50%;background:#8e739f}
+.connection[data-state=connected] i{background:#72d9a5}
+.connection[data-state=reconnecting] i,.connection[data-state=waiting] i{background:#e4b66f}
+.meters{left:44.4%;right:4%;top:calc(180px + var(--ey,0px)*.42);bottom:auto;gap:13px;grid-auto-rows:19px}
+.meters .bar{height:15px}
+#page-home footer{left:44.4%;right:4%;bottom:4%;font-size:13px;gap:6px;flex-wrap:wrap}
+.spaces{left:5%;right:5%;top:calc(66px + var(--ey,0px)*.14);height:76px;gap:8px}
+.spaces b{font-size:27px}
+#page-desktop h2{top:calc(167px + var(--ey,0px)*.35)}
+#window-status{font-size:12px;margin-left:9px;color:#b7a0dd}
+.windows{left:4%;width:43%;top:calc(194px + var(--ey,0px)*.35);height:auto;bottom:5%;padding:0 4px}
+.window-row{display:grid;grid-template-columns:minmax(0,1fr) 44px;align-items:center;border-bottom:1px solid #180c2c}
+.windows .window-focus{height:44px;grid-template-columns:14px minmax(0,1fr) 28px;font-size:15px}
+.window-focus span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.windows .window-close{display:grid;grid-template-columns:1fr;place-items:center;height:44px;width:44px;font-size:23px;color:#a995c4;text-align:center}
+.windows .window-close.armed{color:#f5dcff;background:#2c1266}
+.windows p{height:auto;line-height:44px;font-size:15px}
+.launch{left:53%;right:4%;top:calc(193px + var(--ey,0px)*.35);bottom:5%;grid-template-rows:repeat(2,minmax(0,1fr));row-gap:7px}
+.launch button{height:auto;min-height:0;gap:9px;font-size:13px}
+.launch svg{width:33px;height:33px}
+#page-today h2{top:calc(76px + var(--ey,0px)*.17)}
+#page-today .big{top:calc(104px + var(--ey,0px)*.21);font-size:84px;line-height:80px;letter-spacing:-4px;margin-left:-4px}
+#page-today .big s{font-size:28px;margin:0 8px 0 4px}
+.apps{left:4%;width:43%;top:calc(206px + var(--ey,0px)*.46);bottom:auto;gap:14px;grid-auto-rows:18px}
+.apps .row,.side .row{font-size:15px}
+.apps .row b{font-size:14px}.apps .bar{height:14px}
+.year{left:56%;width:38%;top:calc(207px + var(--ey,0px)*.46);height:128px;gap:4px}
+.year u{gap:4px}
+#page-today .low{top:calc(350px + var(--ey,0px)*.60);bottom:auto;left:54%;font-size:14px;color:#b394e0;text-align:left;min-height:34px}
+#today-streak{text-align:left}
+.year .unknown,.year-legend .unknown{background:#08050e;outline:1px solid #322148;outline-offset:-1px}
+#year-dialog{position:fixed;inset:0;margin:auto;width:90vw;max-width:900px;max-height:90vh;padding:0;border:1px solid #3a225c;background:#080510;color:#efe4ff}
+#year-dialog::backdrop{background:#000b}
+.year-panel{display:grid;gap:12px;padding:clamp(12px,3vw,24px)}
+.year-heading{display:flex;align-items:center;justify-content:space-between}
+#year-close{min-width:44px;min-height:38px;font-size:26px;color:#cfa9ff}
+#year-summary{font-size:13px;color:#b394e0}
+#year-months{display:grid;grid-template-columns:repeat(53,minmax(0,1fr));font-size:10px;color:#b394e0;height:13px}
+#year-months span{white-space:nowrap}
+.year.year-full{position:relative;left:auto;top:auto;width:100%;height:90px;height:clamp(50px,12vw,120px);transform:none;gap:2px}
+.year-full u{gap:2px}.year-full i{min-height:3px}
+.year-legend{display:flex;align-items:center;gap:5px;font-size:11px;color:#b394e0}
+.year-legend i{width:10px;height:10px;background:#12082a}
+.year-legend .v1{background:#3b1685}.year-legend .v2{background:#6a25e0}.year-legend .v3{background:#a44dff}.year-legend .v4{background:#d98cff}
+#perf{left:4%;right:4%;top:calc(76px + var(--ey,0px)*.2);bottom:5%;width:auto;height:auto;display:grid;grid-template-columns:1fr 1fr;gap:7%}
 #perf .side{position:relative;left:auto;top:auto;width:auto;height:100%;min-width:0;transition:none}
 #perf .side>*{transition:none}
-#perf .side .name{font-size:22px}
-#perf .side .big{top:9%;font-size:112px;line-height:1}
-#perf .side .sub{top:45%;font-size:19px}
-#perf .side .grid{left:6%;top:56%;width:88%;height:42%;gap:4px}
-#perf[data-open=cpu]{grid-template-columns:minmax(0,1fr) 17%;gap:4%}
-#perf[data-open=ram]{grid-template-columns:17% minmax(0,1fr);gap:4%}
+#perf .side .name{font-size:16px}
+#perf .side .big{top:26px;font-size:96px;line-height:90px}
+#perf .side .sub{top:125px;font-size:16px}
+#perf .side .grid{left:6%;top:165px;width:88%;height:130px;gap:4px}
+#perf[data-open=cpu]{grid-template-columns:minmax(0,1fr) 17%;gap:5%}
+#perf[data-open=ram]{grid-template-columns:17% minmax(0,1fr);gap:5%}
 #perf[data-open] .side{width:auto;left:auto}
 #perf[data-open=cpu] #side-cpu,#perf[data-open=cpu] #side-ram,#perf[data-open=ram] #side-cpu,#perf[data-open=ram] #side-ram{width:auto;left:auto}
-#perf[data-open] .side .big{transform:none;top:12%;font-size:54px;line-height:1}
-#perf[data-open] .side .sub{top:32%;font-size:15px;white-space:normal}
+#perf[data-open] .side .big{transform:none;top:30px;font-size:48px;line-height:1}
+#perf[data-open] .side .sub{top:91px;font-size:14px;white-space:normal}
 #perf[data-open] .side .grid{visibility:hidden}
-#perf[data-open] .side[aria-expanded=true] .big{left:72px;top:-5%;font-size:56px}
-#perf[data-open] .side[aria-expanded=true] .sub{left:auto;right:0;top:1%;transform:none;max-width:45%;text-align:right}
-#perf[data-open] .side[aria-expanded=true] .rows{left:0;right:0;top:20%;bottom:1%;gap:7px;grid-auto-rows:1fr;opacity:1}
-#perf .side .row{grid-template-columns:114px minmax(0,1fr) 85px}
-#perf .side .row b{font-size:16px}
-#perf .side .bar{height:19px}
+#perf[data-open] .side[aria-expanded=true] .big{left:62px;top:-8px;font-size:50px}
+#perf[data-open] .side[aria-expanded=true] .sub{left:auto;right:0;top:1px;transform:none;max-width:42%;text-align:right}
+#perf[data-open] .side[aria-expanded=true] .rows{left:0;right:0;top:58px;bottom:auto;gap:15px;grid-auto-rows:20px;opacity:1}
+#perf .side .row{grid-template-columns:90px minmax(0,1fr) 70px}
+#perf .side .row b{font-size:15px}
+#perf .side .bar{height:16px}
+/* Pairing and Music retain RC2 composition and sizes. */
+#auth img{left:1%;top:3%;width:42%;height:94%;object-fit:contain}
+#page-music header{left:3%;right:3%;top:4%}
+#page-music h1{font-size:22px}
+#page-music header .now{font-size:24px}
 .player{left:10%;width:80%;top:15%;height:81%;transition:none}
 .title{font-size:44px;line-height:1.1;top:0}
 .artist{top:17%;font-size:20px}

@@ -68,14 +68,16 @@ async fn dispatch(cmd:&str)->io::Result<()>{
     if String::from_utf8_lossy(&r).trim()!="ok"{return Err(io::Error::other("Hyprland rejected action"))}
     Ok(())
 }
-pub async fn focus(address:&str)->io::Result<()>{
+async fn window_action(address:&str, close:bool)->io::Result<()>{
     if !valid_address(address){return Err(io::Error::new(io::ErrorKind::InvalidInput,"invalid window address"))}
     let clients=query("j/clients").await?;
     if !clients.as_array().is_some_and(|v|v.iter().filter_map(window).any(|w|w["id"].as_str()==Some(address))){
         return Err(io::Error::new(io::ErrorKind::NotFound,"window no longer available"))
     }
-    dispatch(&format!("/dispatch focuswindow address:{address}")).await
+    dispatch(&format!("/dispatch {} address:{address}",if close{"closewindow"}else{"focuswindow"})).await
 }
+pub async fn focus(address:&str)->io::Result<()>{window_action(address,false).await}
+pub async fn close(address:&str)->io::Result<()>{window_action(address,true).await}
 // These are fixed local command strings, never supplied by the phone. Hyprland
 // launches them with its own graphical environment (not systemd's stale env).
 pub fn command(id:&str)->Option<&'static str>{Some(match id{

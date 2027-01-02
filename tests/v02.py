@@ -32,7 +32,7 @@ class Fixture:
                     elif q=="/dispatch workspace 2":self.active=2;self.name="2";c.sendall(b"ok");continue
                     elif q=="/dispatch workspace name:desktop":self.name="desktop";c.sendall(b"ok");continue
                     elif q=="/dispatch workspace previous":self.name="2";c.sendall(b"ok");continue
-                    elif q in ("/dispatch focuswindow address:0x123","/dispatch exec gnome-terminal","/dispatch exec google-chrome","/dispatch exec gtk-launch md.obsidian.Obsidian","/dispatch exec zed","/dispatch exec nemo","/dispatch exec ~/.config/magellan-atlas/magellan-atlas","/dispatch exec noctalia msg nightlight-force-toggle","/dispatch exec noctalia msg session lock"):c.sendall(b"ok");continue
+                    elif q in ("/dispatch closewindow address:0x123","/dispatch focuswindow address:0x123","/dispatch exec gnome-terminal","/dispatch exec google-chrome","/dispatch exec gtk-launch md.obsidian.Obsidian","/dispatch exec zed","/dispatch exec nemo","/dispatch exec ~/.config/magellan-atlas/magellan-atlas","/dispatch exec noctalia msg nightlight-force-toggle","/dispatch exec noctalia msg session lock"):c.sendall(b"ok");continue
                     else:c.sendall(b"invalid");continue
                     c.sendall(json.dumps(r).encode())
                 except (OSError,UnicodeError):pass

@@ -2,8 +2,7 @@
 
 GitHub Actions runs the existing release build and validation suite once per
 push. A successful push publishes an artifact named
-`pop-linux-x86_64-<full commit SHA>` for 30 days. Artifacts are not committed
-to Git or released to main. No changes to runtime compilation flags.
+`pop-linux-x86_64-<full commit SHA>` for 30 days. Artifacts are not committed to Git. The stable release also provides the verified binary archive; see [release installation](RELEASE.md). No changes to runtime compilation flags.
 
 ## Owner: install/update without Cargo
 
@@ -57,3 +56,4 @@ CI demonstrates laptop glibc/runtime compatibility; run the fixture above on
 the owner system. Existing v0.3 owner benchmark: idle PSS 2.694 MiB, 0% observed
 CPU, active PSS 2.694 MiB, 0.0333% one-core CPU, one thread. This workflow
 does not alter the backend or those runtime settings.
+

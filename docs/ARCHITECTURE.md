@@ -14,7 +14,7 @@ Rustls/ring -> Hyper HTTP/1 -> Axum -> single-threaded Tokio executor
                               Hyprland command socket (on demand)
 ```
 
-No separate reverse proxy, Node service, Electron, database, audio process or event watcher. HTTP connections limited to 16; upgraded WS sessions limited to 4. TLS handshake and HTTP header deadlines 5s; request body <=1 KiB, WS request <=64 bytes; stale WS closes after 90s. No server periodic telemetry timer. Browser backs off reconnection from 1s to 15s and closes WSS when hidden or on another tab. Desktop data requested only when its tab is visible. Sysfs reads and session persistence are synchronous small operations; slow resources can block executor. Hyprland socket operations async, capped at 512 KiB and 500 ms. No compositor configuration writes.
+No separate reverse proxy, Node service, Electron, database, audio process or separate event watcher. HTTP connections limited to 16; upgraded WS sessions limited to 4. TLS handshake and HTTP header deadlines 5s; request body <=1 KiB, WS request <=64 bytes; stale telemetry WS closes after 15s. No server periodic telemetry timer. Browser backs off reconnection from 1s to 15s and closes WSS when hidden or on another tab. Desktop data requested only when its tab is visible. Sysfs reads and session persistence are synchronous small operations; slow resources can block executor. Hyprland socket operations async, capped at 512 KiB and 500 ms. No compositor configuration writes.
 
 ## Security model
 
@@ -48,7 +48,7 @@ mode uses one IPv4 listener and checks local destination/peer subnet against
 the explicitly selected interface on each accept (getifaddrs; no timer).
 Hostname TLS reuses the existing CA; the actual Avahi name is obtained during
 installation. A DNS-only leaf is valid without an address; new addresses work
-for the stable hostname without restart. IP fallback is refreshed on demand.
+for the stable hostname without restart. IP fallback is refreshed on demand; RC4 managed installs also restart on selected IPv4 changes.
 Strict same-origin Host/Origin checks apply to both explicit hosts. Systemd
 starts and monitors one process. Local SIGUSR1 issues a private expiring ticket;
 no token in journal. PWA caches only public static assets. Host-only cookies
@@ -147,3 +147,32 @@ battery/thermal behavior, local DNS and lifecycle/TLS behavior require device
 testing. No public release until that validation and durable signing are set up.
 
 RC2: eight-digit local pairing code (five guesses per five-minute ticket), renewable 400-day cookie and non-expiring server digest. An authenticated fixed APK endpoint reads at most 2 MiB only when requested. No update polling/daemon; the Android wrapper verifies package, signer and increasing version before handing off to the installer. No new backend dependencies. Actual phone rendering/RAM and real upgrade path remain device-gated.
+
+RC3: root filesystem storage uses the existing statvfs telemetry rather than sampling another disk. Connection indicator follows existing WSS replies and reconnect state. Only the original compass arc rotates (60 seconds per revolution), and only on visible Home. Per-window close uses authenticated same-origin POST /api/window/close, existing rate limit, strict hexadecimal address validation and a fresh mapped-window lookup before a fixed Hyprland closewindow dispatcher; never kills a process. Annual contribution history is 365 cached values from the same bounded read, with null for absent days, and expanded DOM created on demand. No new dependencies, background polls or external GitHub calls.
+
+
+RC4: managed service startup subscribes to Linux rtnetlink IPv4 address events
+before comparing the currently selected address with the startup TLS address.
+On notifications, the actual interface address is re-read with iproute2
+(not the event payload); a changed address exits nonzero, releasing the state
+lock so systemd can restart through the existing certificate preparation
+script. The original CA, pairing state and update artifact are unchanged.
+The existing same-subnet accept check and exact Host/Origin checks remain.
+Normal systemd restart delay is 5 s; standard start-rate limiting still
+applies during pathological rapid flapping. No additional service or periodic
+address checks. A literal-IP origin changing is not equivalent to the old
+origin; cookies are not migrated between origins. Prefer a stable resolvable
+hostname. Android foreground connectivity callbacks and bounded failed-load
+retries do not override TLS verification. Telemetry WSS has a client deadline
+for connecting and for unanswered requests; server idle deadline is 15 s to
+reclaim stale slots. Existing 2.5 s telemetry cadence and Music are unchanged.
+The RC4 animation compatibility patch animates an ordinary HTML box containing
+the static SVG arc and its diamond trail, using prefixed and unprefixed
+transforms and a fixed compass-center origin. The snake/compass art remains
+separate; the ring is animated only on visible Home and respects reduced motion.
+No JS animation loop or backend changes. Physical WebView motion, Wi-Fi recovery
+and real-device resource measurements remain release gates.
+
+### First stable release
+
+POP 1.0.0 retains the RC4 backend and native security model. The owner verified reconnection after Wi-Fi interruption, reboot persistence and rolling APK installation. On the tested router, both devices needed to be on the same Wi-Fi band. Cross-band connectivity and wider Android/router compatibility are not guaranteed; detailed physical resource benchmarks remain outstanding. The backend’s 0.5 protocol/version marker is retained for compatibility.

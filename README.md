@@ -2,7 +2,7 @@
 
 Lightweight LAN companion for Hyprland. Landscape Android browser, native Linux daemon. Separate from MAGELLAN. PhoneBox is not modified.
 
-## Android 1.0 release candidate
+## Android 1.0.0
 
 A separate, dependency-light Kotlin Android wrapper loads the existing POP
 interface over trusted LAN HTTPS. Native landscape, immersive system bars,
@@ -11,7 +11,9 @@ service. The app has Internet and user-approved APK install permissions, no nati
 bypasses a TLS error. Back opens the server-address sheet (or dismisses the
 power menu). The previously installed POP user CA is supported. Each app
 needs a new one-time pairing because WebView and browser cookies are separate.
-See [Android setup, security and test APK instructions](docs/ANDROID.md).
+Download the signed Android APK and verified Linux x86_64 bundle from [POP v1.0.0](https://github.com/YASHAS-MN/POP/releases/tag/v1.0.0). See [release installation](docs/RELEASE.md) and [Android setup and security](docs/ANDROID.md).
+
+**Known network limitation:** on the owner’s tested router, both devices needed to be on the same Wi-Fi band (2.4 GHz or 5 GHz). Cross-band connectivity depends on router configuration and is not guaranteed by POP. Do not disable firewall or TLS verification to work around it.
 
 ## v0.5 (development candidate)
 
@@ -139,4 +141,35 @@ Ctrl+C stops POP. No services installed. To return to fully working v0.1 with it
 
 ### RC2 Android rolling candidate
 
-Adaptive landscape pages, eight-digit pairing code, permanent server trust and local revocation. Owner-signed APK updates are staged from CI using `bash scripts/android-update.sh` and explicitly installed from the Android Back menu. See [Android setup and signing](docs/ANDROID.md). Physical layout, battery, memory and installation validation remain required; no stable release has been published.
+Adaptive landscape pages, eight-digit pairing code, permanent server trust and local revocation. Owner-signed APK updates are staged from CI using `bash scripts/android-update.sh` and explicitly installed from the Android Back menu. See [Android setup and signing](docs/ANDROID.md). This was a historical release candidate.
+
+### RC3 dashboard refinement
+
+Original clock, label and button proportions return, with a left-shifted compass and Home-only rotating arc, root-filesystem capacity and live WSS status. Workspace rows have an explicit double-tap graceful close control (locally enabled desktop controls only). Tap GitHub streak for a 365-day cached heatmap; missing days remain unknown, and POP makes no new GitHub requests. Music remains as RC2. The native version increments to 3 for owner-signed rolling-update validation. Physical phone layout, upgrade persistence and resource measurements still require owner validation.
+
+
+### RC4 reliability
+
+The partial compass arc and its diamond trail sit in a CSS-animated HTML container with static SVG artwork (RC4 animation compatibility patch); it stops off Home
+and respects system reduced-motion settings. Managed Linux installs listen for
+kernel IPv4 address events on the existing Tokio runtime. If the selected
+interface's primary global IPv4 changes, systemd restarts POP and prepares a
+matching leaf certificate under the same CA. No extra watcher process or idle
+polling. Hostname-based sessions retain the same origin; if using a literal
+IP that changes, configure the new address and pair that new origin if needed.
+Android retries foreground load failures at most three times per recovery
+attempt and reacts to network availability; TLS errors are always cancelled.
+
+Physical benchmarks (prebuilt binary; do not rebuild):
+```sh
+python3 tests/benchmark_service.py idle --seconds 60    # phone closed
+python3 tests/benchmark_service.py active --seconds 60  # phone on Home
+python3 tests/benchmark_link.py --seconds 60            # stable Home connection
+```
+The link benchmark reports TCP payload rates for stable established sockets
+and separately measures local verified HTTPS, not phone RTT. Time the phone's
+reconnection manually after toggling Wi-Fi and switching bands. The CI
+network-change test creates a temporary dummy interface on the hosted runner;
+do not run it on your regular laptop. The owner confirmed physical Wi-Fi reconnection, reboot persistence and in-place APK updates. The animation works on the owner’s older Android with developer Animator duration scale set to 1x. Hosted CI benchmarks do not substitute for detailed physical resource measurements.
+
+The orbit direction is reversed so the diamond leads the solid arc, retaining a 60-second cycle. On Android, Animator duration scale Off can suppress motion; use the default 1x when motion is desired. POP still respects reduced motion.

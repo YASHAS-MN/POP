@@ -13,6 +13,7 @@ def run():
             def get(path):return trial.request("GET",path,cookie)
             def post(path,body,origin=None):return trial.request("POST",path,cookie,body,origin=origin)
             assert post("/api/action",{"id":"terminal"})[0]==403
+            assert post("/api/window/close",{"id":"0x123"})[0]==403
             assert get("/api/atlas")[0]==403
             assert post("/api/power/prepare",{"action":"shutdown"})[0]==403
             trial.stop()
@@ -32,6 +33,13 @@ def run():
             time.sleep(.8)
             assert post("/api/focus",{"id":"0x999"})[0]!=200
             assert "/dispatch focuswindow address:0x999" not in fixture.commands
+            assert trial.request("POST","/api/window/close",body={"id":"0x123"})[0]==401
+            assert post("/api/window/close",{"id":"0x123"},origin="https://evil.example")[0]==403
+            for bad in ("0x123; arbitrary","0x999","0x789"):
+                time.sleep(.8);assert post("/api/window/close",{"id":bad})[0]!=200
+                assert "/dispatch closewindow address:"+bad not in fixture.commands
+            time.sleep(.8);assert post("/api/window/close",{"id":"0x123"})[0]==200
+            assert fixture.commands[-1]=="/dispatch closewindow address:0x123"
             for action in ("terminal","chrome","obsidian","zed","files","atlas","nightlight","lock","desktop","desktop"):
                 time.sleep(.8);assert post("/api/action",{"id":action})[0]==200,action
             assert "/dispatch exec gtk-launch md.obsidian.Obsidian" in fixture.commands
