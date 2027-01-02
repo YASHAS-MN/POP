@@ -16,6 +16,7 @@ def snapshot(pid):
             "switches":int(status["voluntary_ctxt_switches"])+int(status["nonvoluntary_ctxt_switches"])}
 
 def measure(trial,mode,seconds):
+    if mode=="ws_idle":seconds=min(seconds,10)
     ticket=trial.start();socket=file=None
     try:
         if mode!="idle":
@@ -34,7 +35,7 @@ def measure(trial,mode,seconds):
             deadline=min(t0+seconds,next_mem,nxt if mode=="wss" else t0+seconds)
             time.sleep(max(0,deadline-time.monotonic()))
         end=snapshot(p);dt=time.monotonic()-t0;samples.append(end)
-        return {"mode":mode,"seconds":dt,"pss_mean_mib":statistics.mean(x["pss"] for x in samples),
+        return {"mode":mode,"seconds":dt,"ws_idle_timeout_sec":15,"pss_mean_mib":statistics.mean(x["pss"] for x in samples),
                 "pss_peak_mib":max(x["pss"] for x in samples),"rss_mean_mib":statistics.mean(x["rss"] for x in samples),
                 "cpu_one_core_pct":(end["cpu"]-start["cpu"])/dt*100,
                 "context_switches_per_sec":(end["switches"]-start["switches"])/dt,
@@ -50,8 +51,7 @@ def measure(trial,mode,seconds):
 def main():
     p=argparse.ArgumentParser();p.add_argument("--seconds",type=int,default=60);p.add_argument("--rounds",type=int,default=2)
     a=p.parse_args();assert a.seconds>=5 and a.rounds>=1
-    # WS idle is deliberately bounded below the server's idle timeout.
-    if a.seconds>75:p.error("use <=75 seconds per round (idle WebSocket timeout is 90s)")
+    if a.seconds>75:p.error("use <=75 seconds per round")
     rows=[]
     with tempfile.TemporaryDirectory(prefix="pop-v02-bench-") as d:
         base=pathlib.Path(d);fixture=Fixture(base)
@@ -67,3 +67,4 @@ def main():
     dest=path/time.strftime("v02-%Y%m%d-%H%M%S.json")
     dest.write_text(json.dumps({"interval_target_sec":2.5,"samples":rows},indent=2)+"\n");print("Saved",dest)
 if __name__=="__main__":main()
+

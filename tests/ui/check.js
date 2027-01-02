@@ -1,6 +1,6 @@
 const open=require('./cdp.js');const [,,origin,ticket,out]=process.argv;
 // Power replies are faked inside the page and the server runs WITHOUT power control: a restart can never happen.
-const init=`(()=>{window.__power=[];window.__hits=[];const f=window.fetch;window.fetch=async(u,o)=>{u=String(u);__hits.push(u);
+const init=`(()=>{window.__power=[];window.__hits=[];window.__wsCount=0;const W=window.WebSocket;window.WebSocket=class extends W{constructor(...a){super(...a);if(String(a[0]).endsWith('/api/ws'))__wsCount++}send(d){if(d==='metrics'&&window.__dropNextMetric){window.__dropNextMetric=false;return}return super.send(d)}};const f=window.fetch;window.fetch=async(u,o)=>{u=String(u);__hits.push(u);
  if(u.startsWith('/api/power/')){__power.push(u.split('/').pop()+' '+o.body);return new Response(JSON.stringify({ok:true,challenge:'a'.repeat(64)}),{status:200})}
  const r=await f(u,o);if(u==='/api/session'&&r.ok){const j=await r.json();j.can_power=true;return new Response(JSON.stringify(j),{status:200})}return r}})()`;
 (async()=>{
@@ -13,7 +13,18 @@ const init=`(()=>{window.__power=[];window.__hits=[];const f=window.fetch;window
  ok('live numbers',/%/.test(await p.textContent('#cpu')));ok('screen time',/10h 0m/.test(await p.textContent('#screen')));
  ok('original sizes retained',await p.evaluate('getComputedStyle(document.querySelector(".time")).fontSize==="112px"&&getComputedStyle(document.querySelector(".meters .row")).fontSize==="14px"'));
  ok('storage bar and live connection',await p.evaluate('document.getElementById("storage").textContent.endsWith("%")&&document.getElementById("connection").dataset.state==="connected"'));
- ok('only ring rotates',await p.evaluate('getComputedStyle(document.querySelector(".orbit-ring")).animationName==="orbit"&&getComputedStyle(document.querySelector(".compass-art")).animationName==="none"'));
+ const matrix=selector=>p.evaluate(`(()=>{const m=document.querySelector('${selector}').getScreenCTM();return [m.a,m.b,m.c,m.d]})()`);
+ const ringBefore=await matrix('.orbit-ring path'),artBefore=await matrix('.compass-art');
+ await p.waitForTimeout(700);
+ const ringAfter=await matrix('.orbit-ring path'),artAfter=await matrix('.compass-art');
+ ok('only ring actually rotates',Math.abs(ringBefore[1]-ringAfter[1])>.005&&JSON.stringify(artBefore)===JSON.stringify(artAfter));
+ const oldSocketCount=await p.evaluate('__wsCount');
+ await p.evaluate('window.__dropNextMetric=true');
+ await p.waitForTimeout(13000);
+ ok('silent WebSocket recovers',await p.evaluate(`__wsCount>${oldSocketCount}&&document.getElementById("connection").dataset.state==="connected"`));
+ await p.evaluate("window.dispatchEvent(new Event('offline'));window.dispatchEvent(new Event('online'))");
+ await p.waitForTimeout(1000);
+ ok('network return reconnects promptly',await p.evaluate('document.getElementById("connection").dataset.state==="connected"'));
  await shot('home');
  await p.tap('#power');await p.waitForTimeout(200);
  ok('power menu opens without a request',await p.evaluate('document.querySelector("#power-menu").open&&__power.length===0'));
@@ -31,7 +42,7 @@ const init=`(()=>{window.__power=[];window.__hits=[];const f=window.fetch;window
  await p.tap('#restart');await p.waitForTimeout(100);ok('expired confirmation requires new prepare',await p.evaluate('__power.length===8&&__power[7].startsWith("prepare")'));
  await p.tap('#power-cancel');
  await p.tap('#lock');await p.waitForTimeout(400);ok('lock',(await p.textContent('#ask'))==='Locked');
- await go(1);await shot('desktop');ok('two windows',await p.locator('#windows .window-focus').count()===2);ok('workspace 1 is here',await p.locator('#spaces .here').textContent()==='1');
+ await go(1);ok('ring animation stops away from Home',await p.evaluate('getComputedStyle(document.querySelector(".orbit-ring")).animationName==="none"'));await shot('desktop');ok('two windows',await p.locator('#windows .window-focus').count()===2);ok('workspace 1 is here',await p.locator('#spaces .here').textContent()==='1');
  await p.tap('#spaces button:nth-child(2)');await p.waitForTimeout(1600);ok('switch to 2',await p.locator('#spaces .here').textContent()==='2');
  await p.tap('#windows .window-close');await p.waitForTimeout(100);
  ok('first close tap only arms',await p.evaluate('__hits.filter(h=>h==="/api/window/close").length===0'));

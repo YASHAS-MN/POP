@@ -144,3 +144,28 @@ Adaptive landscape pages, eight-digit pairing code, permanent server trust and l
 ### RC3 dashboard refinement
 
 Original clock, label and button proportions return, with a left-shifted compass and Home-only rotating arc, root-filesystem capacity and live WSS status. Workspace rows have an explicit double-tap graceful close control (locally enabled desktop controls only). Tap GitHub streak for a 365-day cached heatmap; missing days remain unknown, and POP makes no new GitHub requests. Music remains as RC2. The native version increments to 3 for owner-signed rolling-update validation. Physical phone layout, upgrade persistence and resource measurements still require owner validation.
+
+
+### RC4 reliability
+
+The partial compass arc is its own CSS-animated SVG layer; it stops off Home
+and respects system reduced-motion settings. Managed Linux installs listen for
+kernel IPv4 address events on the existing Tokio runtime. If the selected
+interface's primary global IPv4 changes, systemd restarts POP and prepares a
+matching leaf certificate under the same CA. No extra watcher process or idle
+polling. Hostname-based sessions retain the same origin; if using a literal
+IP that changes, configure the new address and pair that new origin if needed.
+Android retries foreground load failures at most three times per recovery
+attempt and reacts to network availability; TLS errors are always cancelled.
+
+Physical benchmarks (prebuilt binary; do not rebuild):
+```sh
+python3 tests/benchmark_service.py idle --seconds 60    # phone closed
+python3 tests/benchmark_service.py active --seconds 60  # phone on Home
+python3 tests/benchmark_link.py --seconds 60            # stable Home connection
+```
+The link benchmark reports TCP payload rates for stable established sockets
+and separately measures local verified HTTPS, not phone RTT. Time the phone's
+reconnection manually after toggling Wi-Fi and switching bands. The CI
+network-change test creates a temporary dummy interface on the hosted runner;
+do not run it on your regular laptop. No stable release until physical checks.

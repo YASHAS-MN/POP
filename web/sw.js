@@ -1,7 +1,7 @@
 'use strict';
 // Cache only an unauthenticated, static app shell. Never intercept API,
 // WebSocket requests, pairing URLs or other origins.
-const CACHE = 'pop-shell-v100rc3';
+const CACHE = 'pop-shell-v100rc4';
 const SHELL = ['/', '/app.css', '/app.js', '/manifest.webmanifest', '/icon-192.png', '/icon-512.png', '/logo.svg', '/halo.png'];
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(SHELL.map(path => new Request(path,{credentials:"omit"})))).then(() => self.skipWaiting()));

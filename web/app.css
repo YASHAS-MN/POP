@@ -164,9 +164,10 @@ h2{font-size:14px;color:#b394e0}
 .bar{height:15px}
 .logo{left:calc(6px + var(--ex,0px)*.04);top:50%;width:382px;height:387px;transform:translateY(-50%)}
 .logo>*{object-fit:contain}
-.logo .orbit-ring{transform-box:view-box;transform-origin:50% 52.9012346%}
-.live .orbit-ring{animation:orbit 60s linear infinite}
-@keyframes orbit{to{transform:rotate(360deg)}}
+.logo .orbit-ring{-webkit-transform-origin:50% 52.9012346%;transform-origin:50% 52.9012346%;pointer-events:none}
+.live .orbit-ring{-webkit-animation:orbit 60s linear infinite;animation:orbit 60s linear infinite}
+@-webkit-keyframes orbit{from{-webkit-transform:rotate(0deg)}to{-webkit-transform:rotate(360deg)}}
+@keyframes orbit{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}
 .live .sail{animation:none} /* one rotating circumference; no second competing arc */
 .time{left:44%;top:calc(39px + var(--ey,0px)*.14);font-size:112px;line-height:96px;letter-spacing:-4px;white-space:nowrap}
 .date{left:44.4%;top:calc(145px + var(--ey,0px)*.23);font-size:18px}

@@ -4,9 +4,14 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AlertDialog
 import android.graphics.Color
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.LinkProperties
 import android.net.http.SslError
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.text.InputType
 import android.view.Gravity
 import android.view.inputmethod.EditorInfo
@@ -40,6 +45,38 @@ class MainActivity : Activity() {
     @Volatile private var server: ServerAddress? = null
     private var failed = false
     private var resumed = false
+    private val handler = Handler(Looper.getMainLooper())
+    private var retryCount = 0
+    private var callbackRegistered = false
+    private val connectivity by lazy { getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager }
+    private val retry = Runnable {
+        if (resumed && failed && dialog?.isShowing != true)
+            server?.let { connect(it, resetRetries = false) }
+    }
+    private val networkChanged = Runnable {
+        if (resumed && dialog?.isShowing != true) {
+            retryCount = 0
+            if (failed) {
+                handler.removeCallbacks(retry)
+                retry.run()
+            } else lifecycle("pop-native-network")
+        }
+    }
+    private val networkCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) = networkEvent()
+        override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) = networkEvent()
+    }
+    private fun networkEvent() {
+        handler.removeCallbacks(networkChanged)
+        handler.postDelayed(networkChanged, 500)
+    }
+    private fun scheduleRetry() {
+        handler.removeCallbacks(retry)
+        if (resumed && server != null && retryCount < 3) {
+            handler.postDelayed(retry, 2000L shl retryCount)
+            retryCount++
+        }
+    }
     private val updates by lazy { Updates(this) }
     private val preferences by lazy { getSharedPreferences("pop_connection", MODE_PRIVATE) }
 
@@ -125,7 +162,7 @@ class MainActivity : Activity() {
                 javaScriptCanOpenWindowsAutomatically = false
                 setSupportMultipleWindows(false)
                 setGeolocationEnabled(false)
-                userAgentString += " POPAndroid/1.0-rc3"
+                userAgentString += " POPAndroid/1.0-rc4"
                 cacheMode = WebSettings.LOAD_DEFAULT
             }
             CookieManager.getInstance().setAcceptCookie(true)
@@ -162,6 +199,8 @@ class MainActivity : Activity() {
 
                 override fun onPageFinished(view: WebView, url: String) {
                     if (server?.permits(url) == true && !failed) {
+                        retryCount = 0
+                        handler.removeCallbacks(retry)
                         CookieManager.getInstance().flush()
                         view.clearHistory()
                         if (resumed) lifecycle("pop-native-resume") else lifecycle("pop-native-pause")
@@ -208,6 +247,7 @@ class MainActivity : Activity() {
     }
 
     private fun showUnavailable(text: String) {
+        val wasFailed = failed
         failed = true
         message.text = text
         offline.visibility = View.VISIBLE
@@ -215,9 +255,12 @@ class MainActivity : Activity() {
         // On a failed load, never leave controls from the previous page exposed.
         web.stopLoading()
         lifecycle("pop-native-pause")
+        if (!wasFailed) scheduleRetry()
     }
 
-    private fun connect(address: ServerAddress) {
+    private fun connect(address: ServerAddress, resetRetries: Boolean = true) {
+        handler.removeCallbacks(retry)
+        if (resetRetries) retryCount = 0
         // Clear the previous page before changing allowed origins; never store the ticket.
         lifecycle("pop-native-pause")
         web.stopLoading()
@@ -258,7 +301,7 @@ class MainActivity : Activity() {
                 }
             })
         }
-        val d = AlertDialog.Builder(this).setTitle("POP 1.0.0-rc.3")
+        val d = AlertDialog.Builder(this).setTitle("POP 1.0.0-rc.4")
             .setView(content)
             .setPositiveButton("Connect", null)
             .setNegativeButton("Cancel", null)
@@ -284,6 +327,8 @@ class MainActivity : Activity() {
         if (::web.isInitialized && server?.permits(web.url.orEmpty()) == true) {
             val script = if (name == "pop-native-pause")
                 "window.dispatchEvent(new Event('pop-native-pause'))"
+            else if (name == "pop-native-network")
+                "window.dispatchEvent(new Event('pop-native-network'))"
             else "window.dispatchEvent(new Event('pop-native-resume'))"
             web.evaluateJavascript(script, null)
         }
@@ -296,10 +341,21 @@ class MainActivity : Activity() {
         web.onResume()
         immersive()
         lifecycle("pop-native-resume")
+        if (!callbackRegistered) {
+            connectivity.registerDefaultNetworkCallback(networkCallback)
+            callbackRegistered = true
+        }
+        if (failed) { retryCount = 0; scheduleRetry() }
     }
 
     override fun onPause() {
         resumed = false
+        if (callbackRegistered) {
+            connectivity.unregisterNetworkCallback(networkCallback)
+            callbackRegistered = false
+        }
+        handler.removeCallbacks(networkChanged)
+        handler.removeCallbacks(retry)
         lifecycle("pop-native-pause")
         web.onPause()
         web.pauseTimers()
@@ -322,6 +378,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        handler.removeCallbacksAndMessages(null)
         dialog?.dismiss()
         lifecycle("pop-native-pause")
         CookieManager.getInstance().flush()

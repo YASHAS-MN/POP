@@ -18,4 +18,5 @@ case $mode in
   power) flags+=(--enable-desktop-controls --enable-power-controls) ;;
   *) echo "Invalid POP control mode" >&2; exit 1 ;;
 esac
-exec ./pop "${flags[@]}" --bind "${ip:-0.0.0.0}" --hostname "$host" --lan-interface "$iface" --managed --web ./web --state-dir "$POP_STATE_DIR"
+exec ./pop "${flags[@]}" --bind "${ip:-0.0.0.0}" --hostname "$host" --lan-interface "$iface" --managed --watch-address --web ./web --state-dir "$POP_STATE_DIR"
+

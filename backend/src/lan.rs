@@ -49,3 +49,52 @@ mod tests{
         assert!(!allowed("nonexistent","127.0.0.1:8733".parse().unwrap(),"127.0.0.1:33333".parse().unwrap()));
     }
 }
+
+
+// Linux sends IPv4 address changes over rtnetlink. No timer, child watcher,
+// extra thread or elevated permission is needed. The notification itself is
+// never trusted as an address: re-read the selected interface via iproute2.
+pub struct AddressEvents(tokio::io::unix::AsyncFd<std::os::fd::OwnedFd>);
+impl AddressEvents {
+    pub fn new()->std::io::Result<Self>{
+        use std::os::fd::{AsRawFd,FromRawFd};
+        let raw=unsafe{libc::socket(libc::AF_NETLINK,libc::SOCK_RAW|libc::SOCK_NONBLOCK|libc::SOCK_CLOEXEC,libc::NETLINK_ROUTE)};
+        if raw<0{return Err(std::io::Error::last_os_error())}
+        let fd=unsafe{std::os::fd::OwnedFd::from_raw_fd(raw)};
+        let mut addr:libc::sockaddr_nl=unsafe{std::mem::zeroed()};
+        addr.nl_family=libc::AF_NETLINK as _;
+        addr.nl_groups=libc::RTMGRP_IPV4_IFADDR as _;
+        if unsafe{libc::bind(fd.as_raw_fd(),(&addr as *const libc::sockaddr_nl).cast(),std::mem::size_of_val(&addr) as _)}<0{
+            return Err(std::io::Error::last_os_error())
+        }
+        Ok(Self(tokio::io::unix::AsyncFd::new(fd)?))
+    }
+    pub async fn changed(&self)->std::io::Result<()>{
+        use std::os::fd::AsRawFd;
+        loop{
+            let mut ready=self.0.readable().await?;
+            match ready.try_io(|fd|{
+                let mut buf=[0u8;4096];
+                let n=unsafe{libc::recv(fd.get_ref().as_raw_fd(),buf.as_mut_ptr().cast(),buf.len(),0)};
+                if n<0{
+                    let e=std::io::Error::last_os_error();
+                    // Overflow also means we must re-read state.
+                    if e.raw_os_error()!=Some(libc::ENOBUFS){return Err(e)}
+                }
+                Ok(())
+            }){
+                Ok(r)=>return r,
+                Err(_)=>continue,
+            }
+        }
+    }
+}
+pub fn current_ip(iface:&str)->std::io::Result<Ipv4Addr>{
+    let out=std::process::Command::new("ip").args(["-4","-o","addr","show","dev",iface,"scope","global"]).output()?;
+    if !out.status.success(){return Err(std::io::Error::other("LAN address lookup failed"))}
+    let text=std::str::from_utf8(&out.stdout).map_err(std::io::Error::other)?;
+    match text.lines().next(){
+        Some(line)=>line.split_whitespace().nth(3).and_then(|s|s.split('/').next()).and_then(|s|s.parse().ok()).ok_or_else(||std::io::Error::other("Invalid LAN address")),
+        None=>Ok(Ipv4Addr::UNSPECIFIED)
+    }
+}

@@ -12,8 +12,8 @@ android {
         applicationId = "io.github.yashasmn.pop"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "1.0.0-rc.3"
+        versionCode = 4
+        versionName = "1.0.0-rc.4"
         if (testPackage) applicationId = "io.github.yashasmn.pop.test"
     }
 

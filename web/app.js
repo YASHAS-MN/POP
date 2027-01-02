@@ -141,7 +141,7 @@
   }
 
   // ---- Live numbers (home and performance) ---------------------------------------
-  let socket = null, asked = 0;
+  let socket = null, asked = 0, socketSince = 0;
   function connection(state) {
     const indicator = $('connection');
     if (indicator.dataset.state === state) return;
@@ -149,25 +149,45 @@
     indicator.lastElementChild.textContent = {connected:'Connected', waiting:'Connecting', reconnecting:'Reconnecting', paused:'Paused'}[state];
   }
   const wantSocket = () => on('home') || on('perf');
-  function stopSocket() { connection('paused'); asked = 0; if (socket) { const s = socket; socket = null; s.close(); } }
+  function detachSocket() {
+    const s = socket; socket = null; asked = socketSince = 0;
+    if (s) { try { s.close(); } catch {} }
+  }
+  function stopSocket() { connection('paused'); detachSocket(); }
+  function failedSocket(s) {
+    if (socket !== s) return;
+    detachSocket();
+    if (!wantSocket()) return;
+    connection('reconnecting'); online(false);
+    retryAt = Date.now() + wait; wait = Math.min(wait * 2, 15000);
+    // A failed upgrade may indicate a revoked session; never probe in the background.
+    api('/api/session').catch(() => {});
+  }
+  function networkReturned() {
+    if (!visible()) return;
+    retryAt = 0; wait = 1000;
+    if (wantSocket()) detachSocket();
+    refresh();
+  }
   function metrics() {
     if (!wantSocket()) return stopSocket();
     if (!socket) {
       if (Date.now() < retryAt) { connection('reconnecting'); return; }
       connection('waiting');
-      const s = socket = new WebSocket('wss://' + location.host + '/api/ws');
+      let s;
+      try { s = socket = new WebSocket('wss://' + location.host + '/api/ws'); } catch { retryAt = Date.now() + wait; wait = Math.min(wait * 2, 15000); online(false); return; }
+      socketSince = Date.now();
       s.onopen = () => { if (socket === s) metrics(); };
-      s.onmessage = e => { if (socket !== s) return; asked = 0; wait = 1000; online(true); try { render(JSON.parse(e.data)); connection('connected'); } catch { s.close(); } };
-      s.onclose = () => {
-        if (socket !== s) return;
-        socket = null; asked = 0; connection('reconnecting'); online(false); retryAt = Date.now() + wait; wait = Math.min(wait * 2, 15000);
-        setTimeout(() => api('/api/session').catch(() => {}), 300); // notices a removed pairing
-      };
+      s.onmessage = e => { if (socket !== s) return; asked = 0; wait = 1000; retryAt = 0; online(true); try { render(JSON.parse(e.data)); connection('connected'); } catch { s.close(); } };
+      s.onclose = s.onerror = () => failedSocket(s);
       return;
     }
-    if (socket.readyState !== WebSocket.OPEN) return;
-    if (asked) { if (Date.now() - asked > 6000) socket.close(); return; }
-    asked = Date.now(); socket.send('metrics');
+    if (socket.readyState !== WebSocket.OPEN) {
+      if (Date.now() - socketSince > 6000 || socket.readyState >= WebSocket.CLOSING) failedSocket(socket);
+      return;
+    }
+    if (asked) { if (Date.now() - asked > 6000) failedSocket(socket); return; }
+    asked = Date.now(); try { socket.send('metrics'); } catch { failedSocket(socket); }
   }
   function render(d) {
     const ram = d.ram_total_mib > 0 ? d.ram_used_mib / d.ram_total_mib * 100 : -1;
@@ -507,10 +527,13 @@
   document.addEventListener('visibilitychange', refresh);
   if (nativeWrapper) {
     addEventListener('pop-native-pause', () => { nativePaused = true; refresh(); });
-    addEventListener('pop-native-resume', () => { nativePaused = false; fit(); refresh(); });
+    addEventListener('pop-native-resume', () => { const wasPaused = nativePaused; nativePaused = false; fit(); if (wasPaused) networkReturned(); else refresh(); });
+    addEventListener('pop-native-network', networkReturned);
   }
   addEventListener('pagehide', () => { closePower(); stopSocket(); stopSound(); });
   addEventListener('pageshow', refresh);
+  addEventListener('online', networkReturned);
+  addEventListener('offline', () => { if (visible()) { detachSocket(); connection('reconnecting'); online(false); } });
   setInterval(clock, 1000); clock(); fit();
   const ticket = location.hash.slice(1);
   if (location.hash) history.replaceState(null, '', location.pathname);

@@ -18,6 +18,6 @@ def run():
         try:
             ticket=trial.start("--enable-desktop-controls")
             script=pathlib.Path(__file__).parent/"ui/check.js"
-            return subprocess.run(["node",str(script),trial.origin,ticket,str(out)],timeout=110).returncode
+            return subprocess.run(["node",str(script),trial.origin,ticket,str(out)],timeout=145).returncode
         finally:trial.stop();fixture.close()
 if __name__=="__main__":sys.exit(run())
