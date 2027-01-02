@@ -169,3 +169,5 @@ and separately measures local verified HTTPS, not phone RTT. Time the phone's
 reconnection manually after toggling Wi-Fi and switching bands. The CI
 network-change test creates a temporary dummy interface on the hosted runner;
 do not run it on your regular laptop. No stable release until physical checks. The animation patch does not require a new APK or backend build; installed web assets must be updated and POP reopened. Older Android WebView motion still requires physical validation.
+
+The orbit direction is reversed so the diamond leads the solid arc, retaining a 60-second cycle. On Android, Animator duration scale Off can suppress motion; use the default 1x when motion is desired. POP still respects reduced motion.
